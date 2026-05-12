@@ -1,0 +1,1747 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Calendario BHM</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏠</text></svg>">
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/dayjs@1/dayjs.min.js"></script>
+  <script src="https://unpkg.com/dayjs@1/locale/es.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <style>
+    *{box-sizing:border-box}
+    html,body{margin:0;overflow:hidden;width:100%;height:100%}
+    body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}
+    ::-webkit-scrollbar{width:6px;height:6px}
+    ::-webkit-scrollbar-track{background:#f1f5f9}
+    ::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:3px}
+    ::-webkit-scrollbar-thumb:hover{background:#94a3b8}
+    .scrollbar-none{-ms-overflow-style:none;scrollbar-width:none}
+    .scrollbar-none::-webkit-scrollbar{display:none}
+    .grid-scroll{overflow:auto;-webkit-overflow-scrolling:touch;}
+    input[type="color"]{-webkit-appearance:none;border:none;padding:0;cursor:pointer;border-radius:6px;}
+    input[type="color"]::-webkit-color-swatch-wrapper{padding:0;}
+    input[type="color"]::-webkit-color-swatch{border:none;border-radius:4px;}
+  </style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+dayjs.locale('es')
+
+// ─── SUPABASE ─────────────────────────────────────────────────────────────────
+
+const SUPABASE_URL = 'https://gqperejzchedfvzscrez.supabase.co'
+const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdxcGVyZWp6Y2hlZGZ2enNjcmV6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzc3NDI3MDEsImV4cCI6MjA5MzMxODcwMX0.nDQc5tRKzG4iERMom-C0ZJGYbhVI9hOZhBXB0AamKmM'
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY)
+
+const toDB = b => ({
+  id: b.id,
+  apartment_id:    b.apartmentId,
+  tenant_name:     b.tenantName,
+  tenant_phone:    b.tenantPhone   || null,
+  tenant_email:    b.tenantEmail   || null,
+  guests:          b.guests        ? Number(b.guests) : null,
+  source:          b.source        || null,
+  check_in:        b.checkIn,
+  check_out:       b.checkOut,
+  check_in_time:   b.checkInTime   || null,
+  check_out_time:  b.checkOutTime  || null,
+  status:          Array.isArray(b.status) ? b.status : (b.status ? [b.status] : []),
+  notes:           b.notes         || null,
+  price_per_month: b.totalPrice    ? Number(b.totalPrice) : null,
+  deposit_amount:  b.depositAmount ? Number(b.depositAmount) : null,
+  deposit_paid:    !!b.depositPaid,
+  pre_entrada_amount: b.preEntradaAmount ? Number(b.preEntradaAmount) : null,
+  pre_entrada_paid:   !!b.preEntradaPaid,
+  cleaner_name:    b.cleanerName   || null,
+  cleaning_notes:  b.cleaningNotes || null,
+  cleaning_done:   !!b.cleaningDone,
+})
+
+const fromDB = r => ({
+  id:               r.id,
+  apartmentId:      r.apartment_id,
+  tenantName:       r.tenant_name,
+  tenantPhone:      r.tenant_phone    || '',
+  tenantEmail:      r.tenant_email    || '',
+  guests:           r.guests          || '',
+  source:           r.source          || '',
+  checkIn:          r.check_in,
+  checkOut:         r.check_out,
+  checkInTime:      r.check_in_time   || '',
+  checkOutTime:     r.check_out_time  || '',
+  status:           Array.isArray(r.status) ? r.status : (r.status ? [r.status] : []),
+  notes:            r.notes           || '',
+  totalPrice:       r.price_per_month || '',
+  depositAmount:    r.deposit_amount  || '',
+  depositPaid:      r.deposit_paid    || false,
+  preEntradaAmount: r.pre_entrada_amount || '',
+  preEntradaPaid:   r.pre_entrada_paid   || false,
+  cleanerName:      r.cleaner_name    || '',
+  cleaningNotes:    r.cleaning_notes  || '',
+  cleaningDone:     r.cleaning_done   || false,
+})
+
+const fetchBookings   = async () => { const {data,error}=await db.from('bookings').select('*').order('check_in'); if(error)throw error; return (data||[]).map(fromDB) }
+const upsertBooking   = async b  => { const {error}=await db.from('bookings').upsert(toDB(b)); if(error)throw error }
+const deleteBooking   = async id => { const {error}=await db.from('bookings').delete().eq('id',id); if(error)throw error }
+const fetchCleaners   = async () => { const {data,error}=await db.from('cleaners').select('name,phone').order('name'); if(error)throw error; return (data||[]).map(r=>({name:r.name,phone:r.phone||''})) }
+const addCleaner      = async (name,phone) => { const {error}=await db.from('cleaners').insert({name,phone:phone||null}); if(error)throw error }
+const removeCleaner   = async name => { const {error}=await db.from('cleaners').delete().eq('name',name); if(error)throw error }
+const fetchApartments = async () => { const {data,error}=await db.from('apartments').select('*').order('name'); if(error)throw error; return data||[] }
+const upsertApartment = async a  => { const {error}=await db.from('apartments').upsert(a); if(error)throw error }
+const deleteApartment = async id => { const {error}=await db.from('apartments').delete().eq('id',id); if(error)throw error }
+const fetchAuditLog   = async (lim=60) => { const {data,error}=await db.from('audit_log').select('*').order('created_at',{ascending:false}).limit(lim); if(error)throw error; return data||[] }
+const logAudit        = async (action,bookingId,details,userName) => { try{ await db.from('audit_log').insert({action,booking_id:bookingId||null,details:details||null,user_name:userName||null}) }catch(e){} }
+
+// ─── TEAM EVENTS (Supabase) ───────────────────────────────────────────────────
+const fetchTeamMembers  = async () => { try{ const {data,error}=await db.from('team_members').select('*').order('name'); if(error)return []; return data||[] }catch(e){ return [] } }
+const upsertTeamMember  = async m  => { const {error}=await db.from('team_members').upsert(m); if(error)throw error }
+const deleteTeamMember  = async id => { const {error}=await db.from('team_members').delete().eq('id',id); if(error)throw error }
+const fetchTeamEvents   = async () => { try{ const {data,error}=await db.from('team_events').select('*').order('start_date'); if(error)return []; return data||[] }catch(e){ return [] } }
+const upsertTeamEvent   = async e  => { const {error}=await db.from('team_events').upsert(e); if(error)throw error }
+const deleteTeamEvent   = async id => { const {error}=await db.from('team_events').delete().eq('id',id); if(error)throw error }
+const fetchHolidays     = async (year) => { try{ const {data,error}=await db.from('holidays').select('*').gte('date',`${year}-01-01`).lte('date',`${year}-12-31`); if(error)return []; return data||[] }catch(e){ return [] } }
+const upsertHoliday     = async h  => { const {error}=await db.from('holidays').upsert(h); if(error)throw error }
+const deleteHoliday     = async id => { const {error}=await db.from('holidays').delete().eq('id',id); if(error)throw error }
+
+// Extra cleanings (limpiezas intermedias)
+const fetchExtraCleanings = async (bookingId) => { try{ const {data,error}=await db.from('extra_cleanings').select('*').eq('booking_id',bookingId).order('date'); if(error)return []; return data||[] }catch(e){ return [] } }
+const fetchAllExtraCleanings = async () => { try{ const {data,error}=await db.from('extra_cleanings').select('*').order('date'); if(error)return []; return data||[] }catch(e){ return [] } }
+const upsertExtraCleaning = async c => { const {error}=await db.from('extra_cleanings').upsert(c); if(error)throw error }
+const deleteExtraCleaning = async id => { const {error}=await db.from('extra_cleanings').delete().eq('id',id); if(error)throw error }
+
+// ─── STATUS COLORS (editable, stored in Supabase) ─────────────────────────────
+const DEFAULT_STATUS_COLORS = {
+  occupied:        { label:'Propietario', bg:'#86efac', border:'#4ade80', text:'#14532d' },
+  reserved:        { label:'Reservado',   bg:'#fde68a', border:'#fbbf24', text:'#78350f' },
+  pending_payment: { label:'Por cobrar',  bg:'#fca5a5', border:'#f87171', text:'#7f1d1d' },
+  maintenance:     { label:'Obras/Mant.', bg:'#fed7aa', border:'#fb923c', text:'#7c2d12' },
+  extension:       { label:'Extensión',   bg:'#bfdbfe', border:'#60a5fa', text:'#1e3a5f' },
+}
+const fetchStatusColors = async () => {
+  try{
+    const {data,error}=await db.from('status_colors').select('*')
+    if(error||!data||data.length===0) return DEFAULT_STATUS_COLORS
+    const result={...DEFAULT_STATUS_COLORS}
+    data.forEach(r=>{
+      if(result[r.status_name]){
+        // Default state — update colors but keep default label if DB label is null
+        result[r.status_name]={
+          label: r.label||result[r.status_name].label,
+          bg:r.bg_color,
+          border:r.border_color,
+          text:r.text_color
+        }
+      } else if(r.label) {
+        // Custom state — only load if it has a label
+        result[r.status_name]={label:r.label,bg:r.bg_color,border:r.border_color,text:r.text_color}
+      }
+    })
+    return result
+  }catch(e){ return DEFAULT_STATUS_COLORS }
+}
+const saveStatusColor = async (statusName, bg, border, text, label) => {
+  const {error}=await db.from('status_colors').upsert({status_name:statusName,bg_color:bg,border_color:border,text_color:text,label:label||null},{onConflict:'status_name'})
+  if(error)throw error
+}
+
+function exportCSV(bookings, aptMap, monthStart, monthEnd, label){
+  const active=bookings.filter(b=>dayjs(b.checkIn).isBefore(monthEnd)&&dayjs(b.checkOut).isAfter(monthStart))
+  const hdr=['Apartamento','Inquilino','Teléfono','Email','Entrada','Salida','Total','Fianza','Fianza cobrada','Pre-entrada','Pre-entrada cobrada','Estado','Fuente','Limpiadora','Notas']
+  const rows=active.map(b=>[
+    aptMap[b.apartmentId]?.name||b.apartmentId,b.tenantName,b.tenantPhone||'',b.tenantEmail||'',
+    b.checkIn,b.checkOut,b.totalPrice||'',b.depositAmount||'',b.depositPaid?'Sí':'No',
+    b.preEntradaAmount||'',b.preEntradaPaid?'Sí':'No',b.status.join('+')||'Sin estado',b.source||'',b.cleanerName||'',b.notes||''
+  ])
+  const csv=[hdr,...rows].map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n')
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob(['﻿'+csv],{type:'text/csv;charset=utf-8'}))
+  a.download=`BHM-${label}.csv`; a.click()
+}
+
+// ─── CONSTANTES ───────────────────────────────────────────────────────────────
+
+const APARTMENTS = [
+  // 1H/1B
+  {id:'claudio-coello-1',name:'Claudio Coello I (109)',type:'1H/1B'},
+  {id:'claudio-coello-2',name:'Claudio Coello II (74)',type:'1H/1B'},
+  {id:'doce-octubre',name:'Doce de Octubre',type:'1H/1B'},
+  {id:'galileo',name:'Galileo',type:'1H/1B'},
+  {id:'san-marcos',name:'San Marcos',type:'1H/1B'},
+  {id:'talavera',name:'Talavera',type:'1H/1B'},
+  // 2H/1B
+  {id:'doctor-castelo',name:'Doctor Castelo',type:'2H/1B'},
+  {id:'pelayo',name:'Pelayo',type:'2H/1B'},
+  // 2H/2B
+  {id:'alcantara-1',name:'Alcántara I (2º piso)',type:'2H/2B'},
+  {id:'alcantara-2',name:'Alcántara II (1º piso)',type:'2H/2B'},
+  {id:'conde-penalver',name:'Conde de Peñalver',type:'2H/2B'},
+  {id:'drc-iv-38',name:'DRC III (83)',type:'2H/2B'},
+  {id:'fernan-gzlz-i',name:'Fernán González I 14',type:'2H/2B'},
+  {id:'gral-pardinas',name:'General Pardiñas',type:'2H/2B'},
+  {id:'hermosilla',name:'Hermosilla',type:'2H/2B'},
+  {id:'lagasca-ii',name:'Lagasca II (125)',type:'2H/2B'},
+  {id:'montesa',name:'Montesa',type:'2H/2B'},
+  {id:'prado',name:'Prado',type:'2H/2B'},
+  // 3H/2B
+  {id:'alcala',name:'Alcalá',type:'3H/2B'},
+  {id:'ayala',name:'Ayala',type:'3H/2B'},
+  {id:'castello-i-25',name:'Castelló I (25)',type:'3H/2B'},
+  {id:'castello-iii',name:'Castelló III (22)',type:'3H/2B'},
+  {id:'donoso-cortes',name:'Donoso Cortés',type:'3H/2B'},
+  {id:'espronceda',name:'Espronceda',type:'3H/2B'},
+  {id:'fernan-gzlz-ii',name:'Fernán González II 79',type:'3H/2B'},
+  {id:'modesto-lafuente',name:'Modesto Lafuente',type:'3H/2B'},
+  {id:'nunez-balboa-40',name:'Nuñez de Balboa 40',type:'3H/2B'},
+  // Privado
+  {id:'lagasca-46',name:'Lagasca 46',type:'Privado'},
+  {id:'nunez-balboa-8',name:'Núñez de Balboa 8',type:'Privado'},
+]
+const APT_MAP = Object.fromEntries(APARTMENTS.map(a=>[a.id,a]))
+const AptCtx  = React.createContext({apartments:APARTMENTS,aptMap:APT_MAP})
+const ColorsCtx = React.createContext(DEFAULT_STATUS_COLORS)
+
+const TYPE_BADGE={
+  '1H/1B':'bg-violet-100 text-violet-700','2H/1B':'bg-sky-100 text-sky-700',
+  '2H/2B':'bg-teal-100 text-teal-700','3H/1.5B':'bg-orange-100 text-orange-700',
+  '3H/2B':'bg-rose-100 text-rose-700','Privado':'bg-purple-100 text-purple-600',
+  'Aliado':'bg-gray-100 text-gray-500',
+}
+const STATUS_PRIORITY = ['pending_payment','maintenance','reserved','extension','occupied']
+const SOURCES         = ['Web propia','Airbnb','Booking','Referido','Directo','Otro']
+const MONTHS_ES       = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre']
+const CELL_W=28, NAME_W=200
+
+function buildYearDays(year){
+  const months=Array.from({length:12},(_,m)=>{
+    const ref=dayjs().year(year).month(m)
+    const label=['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'][m]
+    const days=Array.from({length:ref.daysInMonth()},(_,i)=>i+1)
+    return {month:m,label,days,ref}
+  })
+  const allDays=[]
+  months.forEach(m=>{
+    m.days.forEach(day=>{
+      const date=m.ref.date(day)
+      allDays.push({dateStr:date.format('YYYY-MM-DD'),date,monthIdx:m.month,day})
+    })
+  })
+  return {months,allDays}
+}
+
+const toArr        = s => Array.isArray(s)?s:(s?[s]:[])
+const displayStyle = (s, colors) => {
+  const c = colors || DEFAULT_STATUS_COLORS
+  const arr = toArr(s)
+  if(arr.length === 0) return {bg:'#f1f5f9', border:'#cbd5e1', text:'#64748b'}
+  // Check STATUS_PRIORITY first
+  for(const p of STATUS_PRIORITY){ if(arr.includes(p) && c[p]) return c[p] }
+  // Then any custom state
+  for(const k of arr){ if(c[k]) return c[k] }
+  return {bg:'#f1f5f9', border:'#cbd5e1', text:'#64748b'}
+}
+const statusLabels = (s, colors) => {
+  const c = colors || DEFAULT_STATUS_COLORS
+  return Object.entries(c).filter(([k])=>toArr(s).includes(k)).map(([,v])=>v.label)
+}
+const fmtDT = (d,t) => d?(t?`${dayjs(d).format('DD MMM')} ${t}`:dayjs(d).format('DD MMM')):'—'
+
+function cleaningWindow(exitDate,exitTime,entryDate,entryTime){
+  if(!exitDate||!entryDate) return null
+  const diffH=dayjs(entryDate+(entryTime?` ${entryTime}`:' 23:59')).diff(dayjs(exitDate+(exitTime?` ${exitTime}`:' 00:00')),'hour')
+  return {diffLabel:diffH<24?`${diffH}h`:`${Math.floor(diffH/24)}d ${diffH%24}h`,tight:diffH<6}
+}
+
+// ─── PANTALLAS ────────────────────────────────────────────────────────────────
+
+function LoadingScreen(){
+  return <div style={{height:'100dvh'}} className="flex flex-col items-center justify-center bg-slate-50 gap-4"><span className="text-5xl animate-bounce">🏠</span><p className="text-gray-500 font-medium">Conectando con la base de datos...</p></div>
+}
+function ErrorScreen({error}){
+  return <div style={{height:'100dvh'}} className="flex flex-col items-center justify-center bg-slate-50 gap-4 px-8 text-center"><span className="text-5xl">⚠️</span><p className="text-red-600 font-bold text-lg">Error de conexión</p><p className="text-gray-500 text-sm max-w-sm">{error}</p><button onClick={()=>window.location.reload()} className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700">Reintentar</button></div>
+}
+
+// ─── HELPERS UI ───────────────────────────────────────────────────────────────
+
+function Section({title,children}){return <div className="border-t pt-4 space-y-3"><p className="text-xs font-bold text-gray-400 uppercase tracking-wider">{title}</p>{children}</div>}
+function Field({label,children}){return <div><label className="block text-xs font-semibold text-gray-500 uppercase mb-1">{label}</label>{children}</div>}
+
+// ─── LIMPIEZAS INTERMEDIAS ────────────────────────────────────────────────────
+
+function ExtraCleaningsSection({bookingId,checkIn,checkOut,cleaners,inp}){
+  const [list,setList]=React.useState([])
+  const [loading,setLoading]=React.useState(true)
+  const [saving,setSaving]=React.useState(false)
+  const [showAuto,setShowAuto]=React.useState(false)
+  const [autoWeekday,setAutoWeekday]=React.useState('1')
+  const [autoTime,setAutoTime]=React.useState('11:00')
+  const [autoCleaners,setAutoCleaners]=React.useState([])
+  const [newDate,setNewDate]=React.useState('')
+  const [newTime,setNewTime]=React.useState('11:00')
+  const [newCleaners,setNewCleaners]=React.useState([])
+  const [newNotes,setNewNotes]=React.useState('')
+  const DAYS_ES=['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado']
+
+  React.useEffect(()=>{ if(!bookingId)return; fetchExtraCleanings(bookingId).then(setList).finally(()=>setLoading(false)) },[bookingId])
+  const reload=async()=>{ const d=await fetchExtraCleanings(bookingId); setList(d) }
+  const toggleC=(arr,setArr,name)=>setArr(p=>p.includes(name)?p.filter(x=>x!==name):[...p,name])
+
+  const addOne=async()=>{
+    if(!newDate)return; setSaving(true)
+    try{
+      await upsertExtraCleaning({
+        id:crypto.randomUUID(),
+        booking_id:bookingId||null,
+        date:newDate,
+        time:newTime||null,
+        cleaner_name:newCleaners.join(', ')||null,
+        notes:newNotes||null,
+        done:false
+      })
+      await reload(); setNewDate(''); setNewTime('11:00'); setNewCleaners([]); setNewNotes('')
+    }catch(e){
+      // If foreign key error, try without booking_id
+      try{
+        await upsertExtraCleaning({id:crypto.randomUUID(),booking_id:null,date:newDate,time:newTime||null,cleaner_name:newCleaners.join(', ')||null,notes:newNotes||null,done:false})
+        await reload(); setNewDate(''); setNewTime('11:00'); setNewCleaners([]); setNewNotes('')
+      }catch(e2){alert('Error: '+e2.message)}
+    }finally{setSaving(false)}
+  }
+
+  const generateAuto=async()=>{
+    if(!checkIn||!checkOut)return; setSaving(true)
+    try{
+      const targetDay=Number(autoWeekday)
+      let d=dayjs(checkIn); while(d.day()!==targetDay) d=d.add(1,'day')
+      const end=dayjs(checkOut); const batch=[]
+      while(d.isBefore(end,'day')){
+        batch.push({id:crypto.randomUUID(),booking_id:bookingId,date:d.format('YYYY-MM-DD'),time:autoTime||null,cleaner_name:autoCleaners.join(', ')||null,notes:null,done:false})
+        d=d.add(7,'day')
+      }
+      if(!batch.length){alert('No hay ese día de la semana en el período.');setSaving(false);return}
+      for(const c of batch){
+        try{ await upsertExtraCleaning(c) }
+        catch(e){
+          // retry without booking_id if FK error
+          await upsertExtraCleaning({...c,booking_id:null})
+        }
+      }
+      await reload(); setShowAuto(false)
+    }catch(e){alert('Error: '+e.message)}finally{setSaving(false)}
+  }
+
+  const toggleDone=async(c)=>{ try{await upsertExtraCleaning({...c,done:!c.done});await reload()}catch(e){alert(e.message)} }
+  const remove=async(id)=>{ try{await deleteExtraCleaning(id);await reload()}catch(e){alert(e.message)} }
+
+  return (
+    <div className="border-t pt-4 space-y-3">
+      <div className="flex items-center justify-between">
+        <p className="text-xs font-bold text-gray-400 uppercase tracking-wider">🧹 Limpiezas intermedias</p>
+        <button type="button" onClick={()=>setShowAuto(v=>!v)} className="text-xs px-2.5 py-1 bg-violet-50 text-violet-600 hover:bg-violet-100 rounded-lg font-semibold">⚡ Auto por día</button>
+      </div>
+      {showAuto&&(
+        <div className="bg-violet-50 rounded-xl p-3 space-y-2 border border-violet-100">
+          <p className="text-xs font-semibold text-violet-700">Generar por día de la semana</p>
+          <div className="grid grid-cols-2 gap-2">
+            <div><label className="block text-[10px] text-gray-500 mb-1 uppercase font-semibold">Día</label>
+              <select value={autoWeekday} onChange={e=>setAutoWeekday(e.target.value)} className={inp}>{DAYS_ES.map((d,i)=><option key={i} value={i}>{d}</option>)}</select></div>
+            <div><label className="block text-[10px] text-gray-500 mb-1 uppercase font-semibold">Hora</label>
+              <input type="time" value={autoTime} onChange={e=>setAutoTime(e.target.value)} className={inp}/></div>
+          </div>
+          <label className="block text-[10px] text-gray-500 uppercase font-semibold">Limpiadoras</label>
+          <div className="flex flex-wrap gap-1.5">{cleaners.map(c=><button key={c.name} type="button" onClick={()=>toggleC(autoCleaners,setAutoCleaners,c.name)} className={`px-2 py-1 rounded-lg text-xs font-medium border transition-all ${autoCleaners.includes(c.name)?'bg-violet-600 text-white border-violet-600':'bg-white text-gray-600 border-gray-200'}`}>🧽 {c.name}</button>)}</div>
+          <div className="flex gap-2 pt-1">
+            <button type="button" onClick={()=>setShowAuto(false)} className="flex-1 py-1.5 bg-gray-100 text-gray-600 rounded-lg text-xs font-medium">Cancelar</button>
+            <button type="button" onClick={generateAuto} disabled={saving} className="flex-1 py-1.5 bg-violet-600 text-white rounded-lg text-xs font-semibold disabled:opacity-50">Generar</button>
+          </div>
+        </div>
+      )}
+      <div className="grid grid-cols-2 gap-2">
+        <input type="date" value={newDate} onChange={e=>setNewDate(e.target.value)} className={inp}/>
+        <input type="time" value={newTime} onChange={e=>setNewTime(e.target.value)} className={inp}/>
+      </div>
+      <label className="block text-[10px] text-gray-500 uppercase font-semibold">Limpiadoras</label>
+      <div className="flex flex-wrap gap-1.5">{cleaners.map(c=><button key={c.name} type="button" onClick={()=>toggleC(newCleaners,setNewCleaners,c.name)} className={`px-2 py-1 rounded-lg text-xs font-medium border transition-all ${newCleaners.includes(c.name)?'bg-blue-600 text-white border-blue-600':'bg-white text-gray-600 border-gray-200'}`}>🧽 {c.name}</button>)}</div>
+      <input type="text" value={newNotes} onChange={e=>setNewNotes(e.target.value)} placeholder="Notas opcionales..." className={inp}/>
+      <button type="button" onClick={addOne} disabled={saving||!newDate} className="w-full py-1.5 bg-gray-100 text-gray-600 hover:bg-gray-200 rounded-lg text-xs font-semibold disabled:opacity-40">+ Añadir manual</button>
+      {loading?<p className="text-xs text-gray-400 text-center py-2">Cargando...</p>
+        :list.length===0?<p className="text-xs text-gray-400 text-center py-2 italic">Sin limpiezas intermedias</p>
+        :<ul className="space-y-1.5 max-h-48 overflow-y-auto">{list.map(c=>(
+          <li key={c.id} className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs ${c.done?'bg-emerald-50 border-emerald-100 opacity-60':'bg-white border-gray-100'}`}>
+            <button type="button" onClick={()=>toggleDone(c)} className={`w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0 ${c.done?'bg-emerald-400 border-emerald-400 text-white':'border-gray-300 hover:border-emerald-400'}`}>{c.done&&<span className="text-[9px]">✓</span>}</button>
+            <span className={`font-semibold ${c.done?'line-through text-gray-400':'text-gray-700'}`}>{dayjs(c.date).format('DD MMM')}{c.time&&` · ${c.time}`}</span>
+            {c.cleaner_name&&<span className="text-violet-600 font-medium truncate">🧽 {c.cleaner_name}</span>}
+            {c.notes&&<span className="text-gray-400 italic truncate">{c.notes}</span>}
+            <button type="button" onClick={()=>remove(c.id)} className="ml-auto text-gray-300 hover:text-red-400 text-base leading-none">&times;</button>
+          </li>
+        ))}</ul>}
+    </div>
+  )
+}
+
+// ─── MODAL RESERVA ────────────────────────────────────────────────────────────
+
+const EMPTY={apartmentId:'',tenantName:'',tenantPhone:'',tenantEmail:'',guests:'',source:'',checkIn:'',checkOut:'',checkInTime:'',checkOutTime:'',status:[],notes:'',totalPrice:'',depositAmount:'',depositPaid:false,depositDate:'',preEntradaAmount:'',preEntradaPaid:false,cleanerName:'',cleaningNotes:'',cleaningDone:false}
+
+function BookingModal({booking,defaultApartmentId,defaultCheckIn,cleaners,onSave,onDelete,onClose,saving}){
+  const {apartments}=React.useContext(AptCtx)
+  const colors=React.useContext(ColorsCtx)
+  const [form,setForm]=React.useState(EMPTY)
+  const inp="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
+  React.useEffect(()=>{ setForm(booking?{...EMPTY,...booking}:{...EMPTY,apartmentId:defaultApartmentId||'',checkIn:defaultCheckIn||''}) },[booking])
+  const set=f=>e=>setForm(p=>({...p,[f]:e.target.value}))
+  const toggleStatus=val=>setForm(p=>{ const arr=toArr(p.status); return {...p,status:arr.includes(val)?arr.filter(x=>x!==val):[...arr,val]} })
+  const submit=e=>{ e.preventDefault(); if(!form.apartmentId||!form.tenantName||!form.checkIn||!form.checkOut)return; if(form.checkOut<=form.checkIn){alert('La salida debe ser posterior a la entrada.');return}; onSave(form) }
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4" onClick={onClose}>
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[92vh] flex flex-col" onClick={e=>e.stopPropagation()}>
+        <div className="flex items-center justify-between px-6 py-4 border-b flex-shrink-0">
+          <h2 className="text-lg font-bold text-gray-800">{booking?'Editar reserva':'Nueva reserva'}</h2>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-2xl w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100">&times;</button>
+        </div>
+        <form onSubmit={submit} className="overflow-y-auto px-6 py-5 space-y-4 flex-1">
+          <Field label="Apartamento">
+            <select required value={form.apartmentId} onChange={set('apartmentId')} className={inp}>
+              <option value="">— Selecciona —</option>
+              {apartments.map(a=><option key={a.id} value={a.id}>{a.name} ({a.type})</option>)}
+            </select>
+          </Field>
+          <Section title="👤 Inquilino">
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Nombre"><input required type="text" value={form.tenantName} onChange={set('tenantName')} placeholder="Juan García" className={inp}/></Field>
+              <Field label="Nº personas"><input type="number" value={form.guests} onChange={set('guests')} placeholder="2" min="1" className={inp}/></Field>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Teléfono"><input type="tel" value={form.tenantPhone} onChange={set('tenantPhone')} placeholder="+34 612 345 678" className={inp}/></Field>
+              <Field label="Email"><input type="email" value={form.tenantEmail} onChange={set('tenantEmail')} placeholder="correo@email.com" className={inp}/></Field>
+            </div>
+            <Field label="Procedencia">
+              <select value={form.source} onChange={set('source')} className={inp}>
+                <option value="">— Selecciona —</option>
+                {SOURCES.map(s=><option key={s} value={s}>{s}</option>)}
+              </select>
+            </Field>
+          </Section>
+          <Section title="📅 Fechas y horarios">
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Entrada"><input required type="date" value={form.checkIn} onChange={set('checkIn')} className={inp}/></Field>
+              <Field label="Hora entrada"><input type="time" value={form.checkInTime} onChange={set('checkInTime')} className={inp}/></Field>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Salida"><input required type="date" value={form.checkOut} min={form.checkIn} onChange={set('checkOut')} className={inp}/></Field>
+              <Field label="Hora salida"><input type="time" value={form.checkOutTime} onChange={set('checkOutTime')} className={inp}/></Field>
+            </div>
+          </Section>
+          <Section title="📌 Estado">
+            <div className="flex flex-wrap gap-2">
+              {Object.entries(colors).map(([k,v])=>{
+                const active=toArr(form.status).includes(k)
+                return <button key={k} type="button" onClick={()=>toggleStatus(k)}
+                  style={active?{backgroundColor:v.bg,borderColor:v.border,color:v.text}:{}}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border-2 transition-all ${active?'shadow-sm':'border-transparent bg-gray-100 text-gray-500'}`}>
+                  <span className="w-2.5 h-2.5 rounded-full" style={{backgroundColor:active?v.border:'#d1d5db'}}/>
+                  {v.label}{active?' ✓':''}
+                </button>
+              })}
+              <button type="button" onClick={()=>{onClose();setTimeout(()=>document.getElementById('btn-open-colors')?.click(),100)}}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border-2 border-dashed border-gray-300 text-gray-400 hover:border-blue-400 hover:text-blue-500 transition-all">
+                🎨 + Estado
+              </button>
+            </div>
+            {toArr(form.status).length===0&&<p className="text-xs text-amber-500">Selecciona al menos un estado</p>}
+            <Field label="Notas generales">
+              <textarea value={form.notes} onChange={set('notes')} rows={2} placeholder="Mascota, Airbnb, detalles importantes..." className={`${inp} resize-none`}/>
+            </Field>
+          </Section>
+          {!toArr(form.status).includes('occupied')&&<Section title="💰 Pagos">
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Total a cobrar (€)"><input type="number" value={form.totalPrice} onChange={set('totalPrice')} placeholder="3000" className={inp}/></Field>
+              <Field label="Fianza (€)"><input type="number" value={form.depositAmount} onChange={set('depositAmount')} placeholder="1500" className={inp}/></Field>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Pago antes de entrada (€)"><input type="number" value={form.preEntradaAmount} onChange={set('preEntradaAmount')} placeholder="1500" className={inp}/></Field>
+              <Field label="Pago pendiente (€)">
+                <div className="w-full border border-gray-100 bg-gray-50 rounded-lg px-3 py-2 text-sm font-bold text-gray-700">
+                  {form.totalPrice&&form.preEntradaAmount
+                    ?`${Math.max(0,Number(form.totalPrice)-Number(form.preEntradaAmount)).toLocaleString('es')} €`
+                    :'—'}
+                </div>
+              </Field>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="flex items-center gap-3 cursor-pointer select-none col-span-1">
+                <div className={`w-10 h-6 rounded-full transition-colors flex items-center px-0.5 ${form.depositPaid?'bg-emerald-400':'bg-gray-200'}`} onClick={()=>setForm(p=>({...p,depositPaid:!p.depositPaid}))}>
+                  <div className={`w-5 h-5 bg-white rounded-full shadow transition-transform ${form.depositPaid?'translate-x-4':''}`}/>
+                </div>
+                <div>
+                  <span className="text-sm font-medium text-gray-700">Fianza cobrada</span>
+                  {form.depositPaid&&<span className="ml-2 text-xs text-emerald-600 font-semibold">✓</span>}
+                </div>
+              </label>
+              <label className="flex items-center gap-3 cursor-pointer select-none col-span-1">
+                <div className={`w-10 h-6 rounded-full transition-colors flex items-center px-0.5 ${form.preEntradaPaid?'bg-emerald-400':'bg-gray-200'}`} onClick={()=>setForm(p=>({...p,preEntradaPaid:!p.preEntradaPaid}))}>
+                  <div className={`w-5 h-5 bg-white rounded-full shadow transition-transform ${form.preEntradaPaid?'translate-x-4':''}`}/>
+                </div>
+                <div>
+                  <span className="text-sm font-medium text-gray-700">Pre-entrada cobrada</span>
+                  {form.preEntradaPaid&&<span className="ml-2 text-xs text-emerald-600 font-semibold">✓</span>}
+                </div>
+              </label>
+            </div>
+            {form.depositAmount&&!form.depositPaid&&<p className="text-xs text-amber-600 bg-amber-50 rounded-lg px-3 py-1.5">⚠ Fianza pendiente de cobro</p>}
+            {form.preEntradaAmount&&!form.preEntradaPaid&&<p className="text-xs text-amber-600 bg-amber-50 rounded-lg px-3 py-1.5">⚠ Pago pre-entrada pendiente</p>}
+          </Section>}
+          <Section title="🧹 Limpieza entrada/salida">
+            <Field label="Asignar a">
+              <select value={form.cleanerName} onChange={set('cleanerName')} className={inp}>
+                <option value="">— Sin asignar —</option>
+                {cleaners.map(c=><option key={c.name} value={c.name}>{c.name}</option>)}
+              </select>
+              {cleaners.length===0&&<p className="text-xs text-gray-400 mt-1">Agrega limpiadoras en la pestaña Limpiezas.</p>}
+            </Field>
+            <Field label="Notas para la limpiadora">
+              <textarea value={form.cleaningNotes} onChange={set('cleaningNotes')} rows={2} placeholder="Revisar baño, cambiar sábanas..." className={`${inp} resize-none`}/>
+            </Field>
+          </Section>
+          {booking?.id&&<ExtraCleaningsSection bookingId={booking.id} checkIn={form.checkIn} checkOut={form.checkOut} cleaners={cleaners} inp={inp}/>}
+          <div className="flex gap-2 pt-2 border-t">
+            {booking&&<button type="button" onClick={()=>onDelete(booking.id)} disabled={saving} className="px-4 py-2 bg-red-50 text-red-600 rounded-lg text-sm font-medium hover:bg-red-100 disabled:opacity-50">Eliminar</button>}
+            <button type="button" onClick={onClose} className="ml-auto px-4 py-2 bg-gray-100 text-gray-600 rounded-lg text-sm font-medium hover:bg-gray-200">Cancelar</button>
+            <button type="submit" disabled={saving} className="px-5 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2">
+              {saving&&<span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin"/>}
+              Guardar
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  )
+}
+
+// ─── MODAL LIMPIADORAS ────────────────────────────────────────────────────────
+
+function CleanersModal({cleaners,onUpdate,onClose}){
+  const [newName,setNewName]=React.useState('')
+  const [newPhone,setNewPhone]=React.useState('')
+  const [saving,setSaving]=React.useState(false)
+  const add=async()=>{ const n=newName.trim(); if(!n||cleaners.some(c=>c.name===n))return; setSaving(true); try{await addCleaner(n,newPhone.trim());onUpdate([...cleaners,{name:n,phone:newPhone.trim()}]);setNewName('');setNewPhone('')}catch(e){alert('Error: '+e.message)}finally{setSaving(false)} }
+  const remove=async name=>{ setSaving(true); try{await removeCleaner(name);onUpdate(cleaners.filter(c=>c.name!==name))}catch(e){alert('Error: '+e.message)}finally{setSaving(false)} }
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4" onClick={onClose}>
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm" onClick={e=>e.stopPropagation()}>
+        <div className="flex items-center justify-between px-6 py-4 border-b">
+          <h2 className="text-lg font-bold text-gray-800">🧹 Gestionar chicas</h2>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-2xl w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100">&times;</button>
+        </div>
+        <div className="px-6 py-5 space-y-4">
+          <div className="space-y-2">
+            <input type="text" value={newName} onChange={e=>setNewName(e.target.value)} placeholder="Nombre..." className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"/>
+            <div className="flex gap-2">
+              <input type="tel" value={newPhone} onChange={e=>setNewPhone(e.target.value)} onKeyDown={e=>e.key==='Enter'&&add()} placeholder="WhatsApp (ej: +34612345678)" className="flex-1 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"/>
+              <button onClick={add} disabled={saving} className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700 disabled:opacity-50">+</button>
+            </div>
+          </div>
+          {cleaners.length===0?<p className="text-sm text-gray-400 text-center py-6">Aún no hay limpiadoras registradas</p>
+            :<ul className="space-y-2">{cleaners.map(c=>(
+              <li key={c.name} className="flex items-center justify-between bg-gray-50 rounded-xl px-4 py-3">
+                <div><span className="text-sm font-medium text-gray-700">🧽 {c.name}</span>{c.phone&&<p className="text-xs text-gray-400 mt-0.5">{c.phone}</p>}</div>
+                <button onClick={()=>remove(c.name)} disabled={saving} className="text-gray-300 hover:text-red-400 text-xl leading-none transition-colors">&times;</button>
+              </li>
+            ))}</ul>}
+          <button onClick={onClose} className="w-full py-2 bg-gray-100 text-gray-600 rounded-lg text-sm font-medium hover:bg-gray-200">Listo</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ─── DETALLE RESERVA ──────────────────────────────────────────────────────────
+
+function BookingDetailModal({booking,onEdit,onClose}){
+  const {aptMap}=React.useContext(AptCtx)
+  const colors=React.useContext(ColorsCtx)
+  const apt=aptMap[booking.apartmentId]
+  const s=displayStyle(booking.status,colors)
+  const labels=statusLabels(booking.status,colors)
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4" onClick={onClose}>
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm" onClick={e=>e.stopPropagation()}>
+        <div className="px-6 py-4 rounded-t-2xl" style={{backgroundColor:s.bg}}>
+          <div className="flex items-start justify-between">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider" style={{color:s.text}}>{labels.join(' · ')||'Sin estado'} · {apt?.type}</p>
+              <h2 className="text-xl font-bold text-gray-900 mt-0.5">{apt?.name}</h2>
+            </div>
+            <button onClick={onClose} className="text-gray-500 hover:text-gray-700 text-2xl w-8 h-8 flex items-center justify-center rounded-full hover:bg-white/50">&times;</button>
+          </div>
+        </div>
+        <div className="px-6 py-5 space-y-3">
+          <div className="text-sm font-semibold text-gray-800">👤 {booking.tenantName}{booking.guests?` · ${booking.guests} personas`:''}{booking.source&&<span className="ml-2 text-xs font-normal text-gray-400">({booking.source})</span>}</div>
+          {booking.tenantPhone&&<a href={`tel:${booking.tenantPhone}`} className="flex items-center gap-2 text-blue-600 text-sm font-semibold hover:underline">📱 {booking.tenantPhone}</a>}
+          <div className="bg-gray-50 rounded-xl p-3 flex justify-between text-sm">
+            <div><p className="text-xs text-gray-400 uppercase font-medium">Entrada</p><p className="font-bold">{fmtDT(booking.checkIn,booking.checkInTime)}</p></div>
+            <div className="text-gray-300 self-center">→</div>
+            <div className="text-right"><p className="text-xs text-gray-400 uppercase font-medium">Salida</p><p className="font-bold">{fmtDT(booking.checkOut,booking.checkOutTime)}</p></div>
+          </div>
+          {!toArr(booking.status).includes('occupied')&&(booking.totalPrice||booking.depositAmount||booking.preEntradaAmount)&&(
+            <div className="bg-gray-50 rounded-xl p-3 space-y-1.5 text-sm">
+              {booking.totalPrice&&<div className="flex justify-between"><span className="text-gray-500">Total</span><span className="font-bold">{Number(booking.totalPrice).toLocaleString('es')}€</span></div>}
+              {booking.depositAmount&&<div className="flex justify-between"><span className="text-gray-500">Fianza</span><span className={`font-bold ${booking.depositPaid?'text-emerald-600':'text-red-500'}`}>{Number(booking.depositAmount).toLocaleString('es')}€ {booking.depositPaid?'✓ Cobrada':'⚠ Pendiente'}</span></div>}
+              {booking.preEntradaAmount&&<div className="flex justify-between"><span className="text-gray-500">Pre-entrada</span><span className={`font-bold ${booking.preEntradaPaid?'text-emerald-600':'text-amber-600'}`}>{Number(booking.preEntradaAmount).toLocaleString('es')}€ {booking.preEntradaPaid?'✓ Cobrado':'⚠ Pendiente'}</span></div>}
+              {booking.totalPrice&&booking.preEntradaAmount&&<div className="flex justify-between border-t border-gray-200 pt-1.5"><span className="text-gray-500 font-semibold">Pendiente</span><span className="font-bold text-gray-800">{Math.max(0,Number(booking.totalPrice)-Number(booking.preEntradaAmount)).toLocaleString('es')}€</span></div>}
+            </div>
+          )}
+          {(booking.cleanerName||booking.cleaningNotes)&&(
+            <div className="bg-violet-50 rounded-xl p-3">
+              {booking.cleanerName&&<p className="text-sm font-semibold text-violet-800">🧽 {booking.cleanerName} {booking.cleaningDone?'· ✅ Hecha':''}</p>}
+              {booking.cleaningNotes&&<p className="text-xs text-violet-600 mt-1">{booking.cleaningNotes}</p>}
+            </div>
+          )}
+          {booking.notes&&<p className="text-xs text-gray-400 bg-gray-50 rounded-xl px-3 py-2">{booking.notes}</p>}
+          <button onClick={onEdit} className="w-full py-2.5 bg-blue-600 text-white rounded-xl text-sm font-semibold hover:bg-blue-700">✏️ Editar reserva</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ─── VISTA LIMPIEZAS ──────────────────────────────────────────────────────────
+
+function CleaningsView({bookings,cleaners,currentDate,onEditBooking,onToggleDone}){
+  const {aptMap}=React.useContext(AptCtx)
+  const [filterCleaner,setFilterCleaner]=React.useState('all')
+  const [filterStatus,setFilterStatus]=React.useState('all')
+  const [extraCleanings,setExtraCleanings]=React.useState([])
+  const [showExtras,setShowExtras]=React.useState(true)
+
+  React.useEffect(()=>{
+    fetchAllExtraCleanings().then(setExtraCleanings).catch(()=>{})
+  },[])
+
+  const toggleExtraDone=async(c)=>{
+    try{ await upsertExtraCleaning({...c,done:!c.done}); const updated=await fetchAllExtraCleanings(); setExtraCleanings(updated) }catch(e){alert('Error: '+e.message)}
+  }
+
+  const allCleanings=[...bookings].sort((a,b)=>dayjs(a.checkOut).diff(dayjs(b.checkOut)))
+  const filtered=allCleanings.filter(b=>{
+    if(filterCleaner!=='all'){if(filterCleaner==='__none__'&&b.cleanerName)return false;if(filterCleaner!=='__none__'&&b.cleanerName!==filterCleaner)return false}
+    if(filterStatus==='pending'&&b.cleaningDone)return false
+    if(filterStatus==='done'&&!b.cleaningDone)return false
+    if(filterStatus==='unassigned'&&b.cleanerName)return false
+    return true
+  })
+  const pendingExtras=extraCleanings.filter(c=>!c.done)
+  const totalPendingAll=allCleanings.filter(b=>!b.cleaningDone).length+pendingExtras.length
+
+  return (
+    <div className="flex-1 overflow-auto bg-slate-50">
+      <div className="max-w-5xl mx-auto px-4 py-6">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
+          {[{l:'Total',v:allCleanings.length,bg:'bg-white',t:'text-gray-800',b:'border-gray-100'},{l:'Pendientes',v:totalPendingAll,bg:'bg-amber-50',t:'text-amber-600',b:'border-amber-100'},{l:'Realizadas',v:allCleanings.filter(b=>b.cleaningDone).length,bg:'bg-emerald-50',t:'text-emerald-600',b:'border-emerald-100'},{l:'Sin asignar',v:allCleanings.filter(b=>!b.cleanerName&&!b.cleaningDone).length,bg:'bg-red-50',t:'text-red-500',b:'border-red-100'}].map(s=><div key={s.l} className={`${s.bg} rounded-xl border ${s.b} p-4 text-center`}><div className={`text-3xl font-bold ${s.t}`}>{s.v}</div><div className="text-xs text-gray-400 mt-1">{s.l}</div></div>)}
+        </div>
+        <div className="flex flex-wrap gap-3 mb-5">
+          <select value={filterCleaner} onChange={e=>setFilterCleaner(e.target.value)} className="border border-gray-200 bg-white rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400">
+            <option value="all">Todas las chicas</option>
+            {cleaners.map(c=><option key={c.name} value={c.name}>{c.name}</option>)}
+            <option value="__none__">Sin asignar</option>
+          </select>
+          <div className="flex rounded-lg border border-gray-200 overflow-hidden bg-white">
+            {[['all','Todas'],['pending','Pendientes'],['done','Hechas'],['unassigned','Sin asignar']].map(([v,l])=>(
+              <button key={v} onClick={()=>setFilterStatus(v)} className={`px-3 py-2 text-xs font-medium transition-colors ${filterStatus===v?'bg-blue-600 text-white':'text-gray-600 hover:bg-gray-50'}`}>{l}</button>
+            ))}
+          </div>
+        </div>
+        {filtered.length===0?<div className="bg-white rounded-xl border p-12 text-center text-gray-400"><div className="text-5xl mb-3">🧹</div><div className="text-sm">No hay limpiezas con estos filtros</div></div>
+          :<div className="bg-white rounded-xl border overflow-hidden shadow-sm">
+            <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-gray-50 border-b"><tr>{['Fecha salida','Ventana limpieza','Apartamento','Inquilino','Asignada a','Estado',''].map(h=><th key={h} className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase whitespace-nowrap">{h}</th>)}</tr></thead>
+              <tbody className="divide-y divide-gray-50">
+                {filtered.map(b=>{
+                  const coDate=dayjs(b.checkOut),isToday=coDate.isSame(dayjs(),'day'),isOverdue=coDate.isBefore(dayjs(),'day')&&!b.cleaningDone
+                  const next=bookings.filter(x=>x.apartmentId===b.apartmentId&&x.id!==b.id&&dayjs(x.checkIn).isAfter(dayjs(b.checkOut).subtract(1,'day'))).sort((a,x)=>dayjs(a.checkIn).diff(dayjs(x.checkIn)))[0]
+                  const win=next?cleaningWindow(b.checkOut,b.checkOutTime,next.checkIn,next.checkInTime):null
+                  return <tr key={b.id} className={`transition-colors hover:bg-slate-50 ${b.cleaningDone?'opacity-50':''}`}>
+                    <td className="px-4 py-3 whitespace-nowrap font-medium"><div className={isToday?'text-blue-600 font-bold':isOverdue?'text-red-500':'text-gray-700'}>{coDate.format('DD MMM')}{b.checkOutTime&&<span className="text-xs text-gray-400 ml-1">{b.checkOutTime}</span>}</div>{isToday&&<span className="text-[10px] bg-blue-100 text-blue-600 px-1.5 py-0.5 rounded-full font-bold">HOY</span>}</td>
+                    <td className="px-4 py-3">{win?<div className={`text-xs rounded-lg px-2.5 py-1.5 ${win.tight?'bg-red-50 text-red-600':'bg-green-50 text-green-700'}`}><div className="font-semibold">{win.diffLabel}</div><div className="opacity-75">hasta {next.checkIn}{next.checkInTime?` ${next.checkInTime}`:''}</div></div>:<span className="text-xs text-gray-300 italic">Sin próxima reserva</span>}</td>
+                    <td className="px-4 py-3 font-medium text-gray-700 whitespace-nowrap">{aptMap[b.apartmentId]?.name||'—'}</td>
+                    <td className="px-4 py-3 text-gray-500 whitespace-nowrap">{b.tenantName}</td>
+                    <td className="px-4 py-3 whitespace-nowrap">{b.cleanerName?<span className="inline-flex items-center gap-1 bg-violet-100 text-violet-700 px-2.5 py-1 rounded-full text-xs font-semibold">🧽 {b.cleanerName}</span>:<span className="text-gray-300 text-xs italic">Sin asignar</span>}</td>
+                    <td className="px-4 py-3 whitespace-nowrap">{b.cleaningDone?<span className="text-emerald-600 text-xs font-semibold">✅ Hecha</span>:isOverdue?<span className="text-red-500 text-xs font-semibold">⚠️ Atrasada</span>:<span className="text-amber-500 text-xs font-semibold">🕐 Pendiente</span>}</td>
+                    <td className="px-4 py-3">
+                      <div className="flex gap-2 justify-end items-center">
+                        {b.cleaningNotes&&<span title={b.cleaningNotes} className="cursor-help text-gray-300 hover:text-gray-500">📝</span>}
+                        {(()=>{ const cl=cleaners.find(c=>c.name===b.cleanerName),ph=cl?.phone?.replace(/\D/g,''); if(!ph)return null; const apt=aptMap[b.apartmentId]?.name||b.apartmentId,fecha=dayjs(b.checkOut).format('DD [de] MMM'),hora=b.checkOutTime?` a las ${b.checkOutTime}`:'',msg=encodeURIComponent(`Hola ${b.cleanerName}! 🧹 Te toca limpiar *${apt}* el ${fecha}${hora}.${next?` Próxima entrada: ${dayjs(next.checkIn).format('DD MMM')}${next.checkInTime?' a las '+next.checkInTime:''}.`:' Sin próxima reserva.'} ¡Gracias!`); return <a href={`https://wa.me/${ph}?text=${msg}`} target="_blank" className="text-xs px-2.5 py-1 bg-green-50 text-green-600 hover:bg-green-100 rounded-lg font-semibold whitespace-nowrap">📱 WA</a> })()}
+                        <button onClick={()=>onToggleDone(b.id)} className={`text-xs px-2.5 py-1 rounded-lg font-semibold whitespace-nowrap ${b.cleaningDone?'bg-gray-100 text-gray-500 hover:bg-gray-200':'bg-emerald-50 text-emerald-600 hover:bg-emerald-100'}`}>{b.cleaningDone?'↩ Deshacer':'✓ Hecha'}</button>
+                        <button onClick={()=>onEditBooking(b)} className="text-xs px-2.5 py-1 bg-gray-50 text-gray-500 hover:bg-gray-100 rounded-lg font-medium">Editar</button>
+                      </div>
+                    </td>
+                  </tr>
+                })}
+              </tbody>
+            </table>
+            </div>
+          </div>}
+
+        {/* Limpiezas intermedias */}
+        {extraCleanings.length>0&&(
+          <div className="bg-white rounded-xl border overflow-hidden shadow-sm">
+            <div className="px-5 py-3 bg-violet-50 border-b border-violet-100 flex items-center justify-between">
+              <h3 className="font-bold text-violet-700 text-sm">🧹 Limpiezas intermedias ({extraCleanings.length})</h3>
+              <button onClick={()=>setShowExtras(v=>!v)} className="text-xs text-violet-500 hover:text-violet-700">{showExtras?'Ocultar':'Mostrar'}</button>
+            </div>
+            {showExtras&&<div className="overflow-x-auto"><table className="w-full text-sm">
+              <thead className="bg-gray-50 border-b"><tr>{['Fecha','Hora','Apartamento','Inquilino','Asignada a','Estado',''].map(h=><th key={h} className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase whitespace-nowrap">{h}</th>)}</tr></thead>
+              <tbody className="divide-y divide-gray-50">
+                {extraCleanings.sort((a,b)=>a.date.localeCompare(b.date)).map(c=>{
+                  const booking=bookings.find(b=>b.id===c.booking_id)
+                  const apt=aptMap[booking?.apartmentId]
+                  const isToday=dayjs(c.date).isSame(dayjs(),'day')
+                  const isOverdue=dayjs(c.date).isBefore(dayjs(),'day')&&!c.done
+                  return <tr key={c.id} className={`hover:bg-slate-50 ${c.done?'opacity-50':''}`}>
+                    <td className="px-4 py-3 whitespace-nowrap font-medium">
+                      <div className={isToday?'text-blue-600 font-bold':isOverdue?'text-red-500':'text-gray-700'}>{dayjs(c.date).format('DD MMM YYYY')}</div>
+                      {isToday&&<span className="text-[10px] bg-blue-100 text-blue-600 px-1.5 py-0.5 rounded-full font-bold">HOY</span>}
+                    </td>
+                    <td className="px-4 py-3 text-gray-500">{c.time||'—'}</td>
+                    <td className="px-4 py-3 font-medium text-gray-700 whitespace-nowrap">{apt?.name||'—'}</td>
+                    <td className="px-4 py-3 text-gray-500 whitespace-nowrap">{booking?.tenantName||'—'}</td>
+                    <td className="px-4 py-3 whitespace-nowrap">{c.cleaner_name?<span className="inline-flex items-center gap-1 bg-violet-100 text-violet-700 px-2.5 py-1 rounded-full text-xs font-semibold">🧽 {c.cleaner_name}</span>:<span className="text-gray-300 text-xs italic">Sin asignar</span>}</td>
+                    <td className="px-4 py-3 whitespace-nowrap">{c.done?<span className="text-emerald-600 text-xs font-semibold">✅ Hecha</span>:isOverdue?<span className="text-red-500 text-xs font-semibold">⚠️ Atrasada</span>:<span className="text-amber-500 text-xs font-semibold">🕐 Pendiente</span>}</td>
+                    <td className="px-4 py-3">
+                      <div className="flex gap-2 justify-end">
+                        {c.cleaner_name&&(()=>{ const cl=cleaners.find(x=>x.name===c.cleaner_name),ph=cl?.phone?.replace(/\D/g,''); if(!ph)return null; const aptName=apt?.name||'',msg=encodeURIComponent(`Hola ${c.cleaner_name}! 🧹 Limpieza intermedia en *${aptName}* el ${dayjs(c.date).format('DD [de] MMM')}${c.time?` a las ${c.time}`:''}.${c.notes?` Notas: ${c.notes}`:''} ¡Gracias!`); return <a href={`https://wa.me/${ph}?text=${msg}`} target="_blank" className="text-xs px-2.5 py-1 bg-green-50 text-green-600 hover:bg-green-100 rounded-lg font-semibold whitespace-nowrap">📱 WA</a> })()}
+                        <button onClick={()=>toggleExtraDone(c)} className={`text-xs px-2.5 py-1 rounded-lg font-semibold whitespace-nowrap ${c.done?'bg-gray-100 text-gray-500 hover:bg-gray-200':'bg-emerald-50 text-emerald-600 hover:bg-emerald-100'}`}>{c.done?'↩ Deshacer':'✓ Hecha'}</button>
+                      </div>
+                    </td>
+                  </tr>
+                })}
+              </tbody>
+            </table></div>}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// ─── VISTA FINANZAS ───────────────────────────────────────────────────────────
+
+function FinanceView({bookings,currentDate}){
+  const {aptMap}=React.useContext(AptCtx)
+  const monthEnd=currentDate.endOf('month'),monthStart=currentDate.startOf('month')
+  const active=bookings.filter(b=>!toArr(b.status).includes('occupied'))
+  const totalExpected=active.reduce((s,b)=>s+(Number(b.totalPrice)||0),0)
+  const pendingDeposit=active.filter(b=>b.depositAmount&&!b.depositPaid)
+  const pendingPreEntrada=active.filter(b=>b.preEntradaAmount&&!b.preEntradaPaid)
+  const totalPendingDeposit=pendingDeposit.reduce((s,b)=>s+(Number(b.depositAmount)||0),0)
+  const totalPendingPreEntrada=pendingPreEntrada.reduce((s,b)=>s+(Number(b.preEntradaAmount)||0),0)
+  const bySource={}; active.forEach(b=>{const s=b.source||'Sin especificar';bySource[s]=(bySource[s]||0)+1})
+  return (
+    <div className="flex-1 overflow-auto bg-slate-50">
+      <div className="max-w-4xl mx-auto px-4 py-6 space-y-6">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="bg-white rounded-xl border border-gray-100 p-5"><p className="text-xs text-gray-400 font-semibold uppercase mb-1">Total esperado</p><p className="text-3xl font-bold text-gray-800">{totalExpected.toLocaleString('es')}€</p><p className="text-xs text-gray-400 mt-1">{active.length} reservas activas</p></div>
+          <div className={`rounded-xl border p-5 ${pendingPreEntrada.length?'bg-red-50 border-red-100':'bg-white border-gray-100'}`}><p className="text-xs font-semibold uppercase mb-1 text-gray-500">Pre-entradas pend.</p><p className={`text-3xl font-bold ${pendingPreEntrada.length?'text-red-600':'text-gray-300'}`}>{totalPendingPreEntrada.toLocaleString('es')}€</p><p className="text-xs text-gray-400 mt-1">{pendingPreEntrada.length} sin cobrar</p></div>
+          <div className={`rounded-xl border p-5 ${totalPendingDeposit?'bg-amber-50 border-amber-100':'bg-white border-gray-100'}`}><p className="text-xs text-gray-500 font-semibold uppercase mb-1">Fianzas pendientes</p><p className={`text-3xl font-bold ${totalPendingDeposit?'text-amber-600':'text-gray-300'}`}>{totalPendingDeposit.toLocaleString('es')}€</p><p className="text-xs text-gray-400 mt-1">{pendingDeposit.length} sin cobrar</p></div>
+        </div>
+        {(pendingDeposit.length>0||pendingPreEntrada.length>0)&&<div className="bg-white rounded-xl border border-amber-100 overflow-hidden shadow-sm"><div className="px-5 py-3 bg-amber-50 border-b border-amber-100"><h3 className="font-bold text-amber-700 text-sm">⚠️ Pagos pendientes</h3></div><div className="overflow-x-auto"><table className="w-full text-sm"><thead className="bg-gray-50 border-b"><tr>{['Apartamento','Inquilino','Teléfono','Fianza','Pre-entrada','Total'].map(h=><th key={h} className="text-left px-4 py-2.5 text-xs font-semibold text-gray-500 uppercase whitespace-nowrap">{h}</th>)}</tr></thead><tbody className="divide-y divide-gray-50">{[...pendingDeposit,...pendingPreEntrada].filter((b,i,a)=>a.findIndex(x=>x.id===b.id)===i).map(b=><tr key={b.id} className="hover:bg-amber-50/30"><td className="px-4 py-3 font-medium whitespace-nowrap">{aptMap[b.apartmentId]?.name||"—"}</td><td className="px-4 py-3 text-gray-600 whitespace-nowrap">{b.tenantName}</td><td className="px-4 py-3">{b.tenantPhone?<a href={`tel:${b.tenantPhone}`} className="text-blue-600 hover:underline text-xs">{b.tenantPhone}</a>:<span className="text-gray-300 text-xs">—</span>}</td><td className="px-4 py-3 whitespace-nowrap">{b.depositAmount?<span className={b.depositPaid?"text-emerald-600 font-semibold text-xs":"text-red-500 font-semibold text-xs"}>{Number(b.depositAmount).toLocaleString("es")}€ {b.depositPaid?"✓":"⚠"}</span>:<span className="text-gray-300 text-xs">—</span>}</td><td className="px-4 py-3 whitespace-nowrap">{b.preEntradaAmount?<span className={b.preEntradaPaid?"text-emerald-600 font-semibold text-xs":"text-amber-600 font-semibold text-xs"}>{Number(b.preEntradaAmount).toLocaleString("es")}€ {b.preEntradaPaid?"✓":"⚠"}</span>:<span className="text-gray-300 text-xs">—</span>}</td><td className="px-4 py-3 font-bold whitespace-nowrap">{b.totalPrice?`${Number(b.totalPrice).toLocaleString("es")}€`:"—"}</td></tr>)}</tbody></table></div></div>}
+        {Object.keys(bySource).length>0&&<div className="bg-white rounded-xl border border-gray-100 p-5"><h3 className="font-bold text-gray-700 text-sm mb-4">🌐 Procedencia de reservas activas</h3><div className="flex flex-wrap gap-3">{Object.entries(bySource).map(([s,c])=><div key={s} className="bg-gray-50 rounded-xl px-4 py-3 text-center min-w-[100px]"><div className="text-2xl font-bold text-gray-800">{c}</div><div className="text-xs text-gray-400 mt-0.5">{s}</div></div>)}</div></div>}
+        <div className="bg-white rounded-xl border border-gray-100 overflow-hidden shadow-sm">
+          <div className="px-5 py-3 border-b bg-gray-50 flex items-center justify-between"><h3 className="font-bold text-gray-700 text-sm">📋 Apartamentos activos este mes</h3><button onClick={()=>exportCSV(bookings,aptMap,monthStart,monthEnd,`${MONTHS_ES[currentDate.month()]}-${currentDate.year()}`)} className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 text-white text-xs font-semibold rounded-lg hover:bg-emerald-700">⬇ CSV</button></div>
+          {active.length===0?<p className="text-sm text-gray-400 text-center py-8">Sin reservas este mes</p>:<div className="overflow-x-auto"><table className="w-full text-sm"><thead className="border-b"><tr>{['Apartamento','Inquilino','Entrada','Salida','Total','Fianza','Pre-entrada',''].map(h=><th key={h} className="text-left px-4 py-2.5 text-xs font-semibold text-gray-500 uppercase whitespace-nowrap">{h}</th>)}</tr></thead><tbody className="divide-y divide-gray-50">{active.map(b=>{ return <tr key={b.id} className="hover:bg-slate-50"><td className="px-4 py-3 font-semibold">{aptMap[b.apartmentId]?.name||'—'}</td><td className="px-4 py-3 text-gray-600">{b.tenantName}</td><td className="px-4 py-3 text-gray-500 whitespace-nowrap">{fmtDT(b.checkIn,b.checkInTime)}</td><td className="px-4 py-3 text-gray-500 whitespace-nowrap">{fmtDT(b.checkOut,b.checkOutTime)}</td><td className="px-4 py-3 font-bold">{b.totalPrice?`${Number(b.totalPrice).toLocaleString('es')}€`:<span className="text-gray-300">—</span>}</td><td className="px-4 py-3">{b.depositAmount?<span className={b.depositPaid?'text-emerald-600 font-semibold text-xs':'text-red-500 font-semibold text-xs'}>{Number(b.depositAmount).toLocaleString('es')}€ {b.depositPaid?'✓':'⚠'}</span>:<span className="text-gray-300 text-xs">—</span>}</td><td className="px-4 py-3 text-xs">{b.preEntradaAmount?<span className={b.preEntradaPaid?'text-emerald-600 font-semibold text-xs':'text-amber-600 font-semibold text-xs'}>{Number(b.preEntradaAmount).toLocaleString('es')}€ {b.preEntradaPaid?'✓':'⚠'}</span>:<span className="text-gray-300 text-xs">—</span>}</td><td className="px-4 py-3">{b.tenantPhone&&<a href={`tel:${b.tenantPhone}`} className="text-blue-500 hover:text-blue-700 text-xs">📱</a>}</td></tr> })}</tbody></table></div>}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ─── DASHBOARD ────────────────────────────────────────────────────────────────
+
+function DashboardView({bookings,currentDate}){
+  const {apartments,aptMap}=React.useContext(AptCtx)
+  const MN=['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic']
+  const months6=Array.from({length:6},(_,i)=>currentDate.subtract(5-i,'month'))
+  const mdata=months6.map(m=>{const ms=m.startOf('month'),me=m.endOf('month');const active=bookings.filter(b=>dayjs(b.checkIn).isBefore(me)&&dayjs(b.checkOut).isAfter(ms));const activeApts=new Set(active.map(b=>b.apartmentId)).size;return{label:MN[m.month()],occ:apartments.length>0?Math.round(activeApts/apartments.length*100):0,revenue:active.reduce((s,b)=>s+(Number(b.totalPrice)||0),0),count:activeApts}})
+  const curr=mdata[5],ms=currentDate.startOf('month'),me=currentDate.endOf('month')
+  const activeNow=bookings.filter(b=>dayjs(b.checkIn).isBefore(me)&&dayjs(b.checkOut).isAfter(ms))
+  const totalRev=activeNow.reduce((s,b)=>s+(Number(b.totalPrice)||0),0)
+  const bySource=activeNow.reduce((acc,b)=>{const s=b.source||'Sin especificar';acc[s]=(acc[s]||0)+1;return acc},{})
+  const totalSrc=activeNow.length||1
+  const withBooking=new Set(activeNow.map(b=>b.apartmentId))
+  const noBooking=apartments.filter(a=>!withBooking.has(a.id))
+  const paidRev=activeNow.filter(b=>b.preEntradaPaid).reduce((s,b)=>s+(Number(b.preEntradaAmount)||0),0)
+  const maxRev=Math.max(...mdata.map(x=>x.revenue),1)
+  return (
+    <div className="flex-1 overflow-auto bg-slate-50">
+      <div className="max-w-5xl mx-auto px-4 py-6 space-y-5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+          {[{label:'Ocupación',val:`${curr.occ}%`,sub:`${curr.count} / ${apartments.length} aptos`,color:'text-gray-800',bg:'bg-white'},{label:'Revenue mes',val:`${totalRev.toLocaleString('es')}€`,sub:`${activeNow.length} reservas activas`,color:'text-emerald-600',bg:'bg-white'},{label:'Rev. proyectada',val:`${apartments.length>0?Math.round(apartments.length*(totalRev/(curr.count||1))).toLocaleString('es'):0}€`,sub:'si 100% ocupado',color:'text-blue-600',bg:'bg-white'},{label:'Sin reserva',val:noBooking.length,sub:'aptos vacíos',color:noBooking.length>0?'text-amber-600':'text-gray-300',bg:noBooking.length>0?'bg-amber-50':'bg-white'}].map(c=><div key={c.label} className={`${c.bg} rounded-xl border border-gray-100 p-4 shadow-sm`}><p className="text-xs text-gray-400 font-semibold uppercase tracking-wide">{c.label}</p><p className={`text-3xl font-bold mt-1 ${c.color}`}>{c.val}</p><p className="text-xs text-gray-400 mt-1">{c.sub}</p></div>)}
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+          <div className="bg-white rounded-xl border border-gray-100 p-5 shadow-sm"><h3 className="font-bold text-gray-700 text-sm mb-4">📈 Ocupación últimos 6 meses</h3><div className="flex items-end gap-2 h-24">{mdata.map((m,i)=><div key={i} className="flex-1 flex flex-col items-center gap-1"><span className="text-[10px] font-bold text-gray-500">{m.occ}%</span><div className="w-full bg-gray-100 rounded-t overflow-hidden flex items-end" style={{height:80}}><div className="w-full rounded-t" style={{height:`${m.occ}%`,minHeight:m.occ>0?3:0,background:i===5?'#3b82f6':'#93c5fd'}}/></div><span className="text-[10px] text-gray-400">{m.label}</span></div>)}</div></div>
+          <div className="bg-white rounded-xl border border-gray-100 p-5 shadow-sm"><h3 className="font-bold text-gray-700 text-sm mb-4">💰 Revenue últimos 6 meses</h3><div className="flex items-end gap-2 h-24">{mdata.map((m,i)=>{const pct=Math.round(m.revenue/maxRev*100);return <div key={i} className="flex-1 flex flex-col items-center gap-1"><span className="text-[10px] font-bold text-gray-500">{m.revenue>0?`${Math.round(m.revenue/1000)}k`:'-'}</span><div className="w-full bg-gray-100 rounded-t overflow-hidden flex items-end" style={{height:80}}><div className="w-full rounded-t" style={{height:`${pct}%`,minHeight:pct>0?3:0,background:i===5?'#10b981':'#6ee7b7'}}/></div><span className="text-[10px] text-gray-400">{m.label}</span></div>})}</div></div>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+          <div className="bg-white rounded-xl border border-gray-100 p-5 shadow-sm"><h3 className="font-bold text-gray-700 text-sm mb-4">🌐 Procedencia de reservas este mes</h3>{Object.keys(bySource).length===0?<p className="text-sm text-gray-400 text-center py-4">Sin datos</p>:<div className="space-y-3">{Object.entries(bySource).sort((a,b)=>b[1]-a[1]).map(([s,c])=><div key={s}><div className="flex justify-between text-xs mb-1"><span className="font-medium text-gray-700">{s}</span><span className="text-gray-400">{c} ({Math.round(c/totalSrc*100)}%)</span></div><div className="h-2 bg-gray-100 rounded-full overflow-hidden"><div className="h-full bg-blue-400 rounded-full transition-all" style={{width:`${Math.round(c/totalSrc*100)}%`}}/></div></div>)}</div>}</div>
+          <div className="bg-white rounded-xl border border-gray-100 p-5 shadow-sm"><h3 className="font-bold text-gray-700 text-sm mb-4">📭 Sin reserva este mes ({noBooking.length})</h3>{noBooking.length===0?<p className="text-sm text-emerald-600 font-medium text-center py-4">✓ Todos ocupados</p>:<div className="max-h-36 overflow-y-auto space-y-1">{noBooking.map(a=><div key={a.id} className="flex items-center justify-between py-1.5 border-b border-gray-50"><span className="text-sm text-gray-700">{a.name}</span><span className="text-[10px] bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded">{a.type}</span></div>)}</div>}</div>
+        </div>
+        <div className="bg-white rounded-xl border border-gray-100 p-5 shadow-sm"><h3 className="font-bold text-gray-700 text-sm mb-4">💳 Revenue proyectado vs cobrado</h3><div className="flex gap-8 flex-wrap">{[{l:'Revenue total',v:`${totalRev.toLocaleString('es')}€`,c:'text-gray-800'},{l:'Al día',v:`${paidRev.toLocaleString('es')}€`,c:'text-emerald-600'},{l:'Atrasado/pendiente',v:`${(totalRev-paidRev).toLocaleString('es')}€`,c:totalRev-paidRev>0?'text-red-500':'text-gray-300'}].map(x=><div key={x.l}><p className="text-xs text-gray-400 uppercase font-semibold">{x.l}</p><p className={`text-2xl font-bold ${x.c}`}>{x.v}</p></div>)}</div></div>
+      </div>
+    </div>
+  )
+}
+
+// ─── GRILLA AÑO COMPLETO ─────────────────────────────────────────────────────
+
+function buildOffsets(allDays){
+  const o={}
+  allDays.forEach((d,i)=>{ o[d.dateStr]=i*CELL_W })
+  return o
+}
+
+function AptRowYear({apartment,allDays,offsets,totalW,bookings,onCellClick,onBookingClick,isEven,holidays,extraCleanings}){
+  const colors=React.useContext(ColorsCtx)
+  const today=dayjs()
+  const badgeCls=TYPE_BADGE[apartment.type]||'bg-gray-100 text-gray-500'
+  const rowBg=isEven?'#ffffff':'#f8fafc'
+  const aptBookings=bookings.filter(b=>b.apartmentId===apartment.id)
+  const gridDates=allDays.map(d=>d.dateStr)
+  const firstDate=gridDates[0], lastDate=gridDates[gridDates.length-1]
+  // Extra cleanings for this apartment's bookings
+  const aptBookingIds=new Set(aptBookings.map(b=>b.id?.toLowerCase()))
+  const aptExtraCleanings=extraCleanings.filter(c=>c.booking_id&&aptBookingIds.has(c.booking_id?.toLowerCase()))
+  return (
+    <div className="flex border-b border-gray-100 hover:bg-blue-50/20" style={{height:40,backgroundColor:rowBg}}>
+      <div className="sticky left-0 z-10 border-r border-gray-200 flex items-center gap-1.5 px-2 flex-shrink-0" style={{width:NAME_W,minWidth:NAME_W,backgroundColor:rowBg}}>
+        <span className={`text-[9px] font-semibold px-1 py-0.5 rounded flex-shrink-0 ${badgeCls}`}>{apartment.type}</span>
+        <span className="text-xs text-gray-700 font-medium" style={{wordBreak:'break-word',whiteSpace:'normal',lineHeight:'1.15'}}>{apartment.name}</span>
+      </div>
+      <div className="relative flex-shrink-0" style={{width:totalW}}>
+        {allDays.map(({dateStr,date})=>{
+          const isToday=date.isSame(today,'day')
+          const isWeekend=date.day()===0||date.day()===6
+          const isHoliday=holidays.some(h=>h.date===dateStr)
+          let bg='transparent'
+          if(isToday) bg='rgba(219,234,254,0.9)'
+          else if(isHoliday) bg='rgba(254,240,138,0.5)'
+          else if(isWeekend) bg='rgba(241,245,249,0.7)'
+          return <div key={dateStr} className="absolute top-0 bottom-0 border-r border-gray-100 cursor-pointer hover:bg-blue-100/40 transition-colors"
+            style={{left:offsets[dateStr],width:CELL_W,backgroundColor:bg}}
+            onClick={()=>onCellClick(apartment,dateStr)}/>
+        })}
+        {/* Extra cleaning indicators */}
+        {aptExtraCleanings.map(c=>{
+          const dateStr=c.date?.substring(0,10) // normalize to YYYY-MM-DD
+          if(!dateStr||!(dateStr in offsets)) return null
+          return (
+            <div key={c.id}
+              className="absolute flex items-center justify-center pointer-events-none"
+              style={{left:offsets[dateStr],width:CELL_W,top:0,bottom:0,zIndex:6}}
+              title={`🧹 Limpieza${c.cleaner_name?' · '+c.cleaner_name:''}${c.time?' · '+c.time:''}${c.done?' ✓':''}`}>
+              <span style={{fontSize:14,opacity:c.done?0.5:1}}>🧹</span>
+            </div>
+          )
+        })}
+        {aptBookings.map(booking=>{
+          const startStr=booking.checkIn
+          const endStr=dayjs(booking.checkOut).format('YYYY-MM-DD') // checkout day IS occupied
+          const visStart=gridDates.find(d=>d>=startStr)
+          const visEndArr=gridDates.filter(d=>d<=endStr)
+          if(!visStart||!visEndArr.length) return null
+          const visEnd=visEndArr[visEndArr.length-1]
+          if(visStart>visEnd) return null
+          const left=offsets[visStart], right=offsets[visEnd]+CELL_W, width=right-left-2
+          const s=displayStyle(booking.status,colors)
+          const payAlertBar=(!toArr(booking.status).includes('occupied'))&&((booking.depositAmount&&!booking.depositPaid)||(booking.preEntradaAmount&&!booking.preEntradaPaid))
+          const roundL=startStr>=firstDate?'rounded-l-md':'', roundR=endStr<=lastDate?'rounded-r-md':''
+          return (
+            <div key={booking.id}
+              className={`absolute top-1 bottom-1 border cursor-pointer hover:brightness-95 flex items-center px-1.5 shadow-sm ${roundL} ${roundR}`}
+              style={{left:left+1,width,backgroundColor:s.bg,borderColor:s.border,zIndex:2}}
+              onClick={e=>{e.stopPropagation();onBookingClick(booking)}}
+              title={`${booking.tenantName} · ${booking.checkIn} → ${booking.checkOut}`}>
+              <span className="text-[10px] font-semibold truncate select-none" style={{color:s.text}}>
+                {booking.tenantName}{payAlertBar?' ⚠':''}{booking.cleanerName?' 🧹':''}
+              </span>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function TeamSectionRows({allDays,offsets,totalW,teamEvents,teamMembers,holidays}){
+  const today=dayjs()
+  const gridDates=allDays.map(d=>d.dateStr)
+  const firstDate=gridDates[0], lastDate=gridDates[gridDates.length-1]
+  const vacations=teamEvents.filter(e=>e.type==='vacation')
+  const birthdays=teamEvents.filter(e=>e.type==='birthday')
+
+  const BgStrip=()=>allDays.map(({dateStr,date})=>{
+    const isToday=date.isSame(today,'day')
+    const isWeekend=date.day()===0||date.day()===6
+    const isHol=holidays.some(h=>h.date===dateStr)
+    let bg='transparent'
+    if(isToday) bg='rgba(219,234,254,0.9)'
+    else if(isHol) bg='rgba(254,240,138,0.5)'
+    else if(isWeekend) bg='rgba(241,245,249,0.7)'
+    return <div key={dateStr} className="absolute top-0 bottom-0 border-r border-gray-100" style={{left:offsets[dateStr],width:CELL_W,backgroundColor:bg}}/>
+  })
+
+  const renderBar=(ev,bg,border,textColor,icon)=>{
+    const startStr=ev.start_date, endStr=ev.end_date||ev.start_date
+    const visStart=gridDates.find(d=>d>=startStr)
+    const visEndArr=gridDates.filter(d=>d<=endStr)
+    if(!visStart||!visEndArr.length) return null
+    const visEnd=visEndArr[visEndArr.length-1]
+    if(visStart>visEnd) return null
+    const left=offsets[visStart], right=offsets[visEnd]+CELL_W, width=right-left-2
+    const roundL=startStr>=firstDate?'rounded-l-md':'', roundR=endStr<=lastDate?'rounded-r-md':''
+    return (
+      <div key={ev.id}
+        className={`absolute top-1 bottom-1 border flex items-center px-1 shadow-sm ${roundL} ${roundR}`}
+        style={{left:left+1,width,backgroundColor:bg,borderColor:border,zIndex:2}}
+        title={ev.title}>
+        <span className="text-[9px] font-bold truncate select-none" style={{color:textColor}}>{icon}{ev.title}</span>
+      </div>
+    )
+  }
+
+  return (
+    <>
+      <div className="flex border-b-2 border-blue-200 bg-blue-50" style={{height:24}}>
+        <div className="sticky left-0 z-10 bg-blue-50 border-r border-blue-200 flex items-center px-2" style={{width:NAME_W,minWidth:NAME_W}}>
+          <span className="text-[10px] font-bold text-blue-600 uppercase tracking-widest">👥 Equipo</span>
+        </div>
+        <div style={{width:totalW}}/>
+      </div>
+
+      <div className="flex border-b border-gray-100" style={{height:36,backgroundColor:'#fefce8'}}>
+        <div className="sticky left-0 z-10 border-r border-gray-200 flex items-center px-2 flex-shrink-0" style={{width:NAME_W,minWidth:NAME_W,backgroundColor:'#fefce8'}}>
+          <span className="text-xs font-semibold text-yellow-700">🎉 Feriados</span>
+        </div>
+        <div className="relative flex-shrink-0" style={{width:totalW}}>
+          <BgStrip/>
+          {holidays.map(h=>{
+            if(!(h.date in offsets)) return null
+            return (
+              <div key={h.id}
+                className="absolute top-1 bottom-1 rounded-md flex items-center justify-center border border-yellow-400"
+                style={{left:offsets[h.date]+1,width:CELL_W-2,backgroundColor:'#fef08a',zIndex:2}}
+                title={h.name}>
+                <span className="text-[8px] font-bold text-yellow-800 truncate px-0.5">★</span>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+
+
+
+      {teamMembers.filter(member=>vacations.some(e=>e.member_id===member.id)).length===0&&(
+        <div className="flex border-b border-gray-100" style={{height:36,backgroundColor:'#eff6ff'}}>
+          <div className="sticky left-0 z-10 border-r border-gray-200 flex items-center px-2 flex-shrink-0" style={{width:NAME_W,minWidth:NAME_W,backgroundColor:'#eff6ff'}}>
+            <span className="text-xs font-semibold text-blue-500">🏖 Vacaciones</span>
+          </div>
+          <div className="relative flex-shrink-0" style={{width:totalW}}>
+            <BgStrip/>
+            <div className="absolute inset-0 flex items-center justify-center">
+              <span className="text-[10px] text-blue-300 italic">Añade vacaciones en la pestaña Equipo</span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {teamMembers.map((member,mi)=>{
+        const memberVacs=vacations.filter(e=>e.member_id===member.id)
+        if(memberVacs.length===0) return null
+        const rowBg=mi%2===0?'#eff6ff':'#f0f9ff'
+        const hex=member.color||'#6366f1'
+        return (
+          <div key={member.id} className="flex border-b border-gray-100" style={{height:36,backgroundColor:rowBg}}>
+            <div className="sticky left-0 z-10 border-r border-gray-200 flex items-center gap-2 px-2 flex-shrink-0" style={{width:NAME_W,minWidth:NAME_W,backgroundColor:rowBg}}>
+              <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{backgroundColor:hex}}/>
+              <span className="text-xs font-semibold text-gray-700 truncate">🏖 {member.name}</span>
+            </div>
+            <div className="relative flex-shrink-0" style={{width:totalW}}>
+              <BgStrip/>
+              {memberVacs.map(ev=>{
+                const startStr=ev.start_date, endStr=ev.end_date||ev.start_date
+                const visStart=gridDates.find(d=>d>=startStr)
+                const visEndArr=gridDates.filter(d=>d<=endStr)
+                if(!visStart||!visEndArr.length) return null
+                const visEnd=visEndArr[visEndArr.length-1]
+                if(visStart>visEnd) return null
+                const left=offsets[visStart], right=offsets[visEnd]+CELL_W, width=right-left-2
+                const roundL=startStr>=firstDate?'rounded-l-md':'', roundR=endStr<=lastDate?'rounded-r-md':''
+                return (
+                  <div key={ev.id}
+                    className={`absolute top-1 bottom-1 border flex items-center px-1.5 shadow-sm ${roundL} ${roundR}`}
+                    style={{left:left+1,width,backgroundColor:hex+'33',borderColor:hex,zIndex:2}}
+                    title={`${ev.title} · ${ev.start_date} → ${ev.end_date||ev.start_date}`}>
+                    <span className="text-[9px] font-bold truncate select-none" style={{color:hex}}>🏖 {ev.title}</span>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )
+      })}
+    </>
+  )
+}
+
+function Calendar({currentDate,bookings,calSort,typeFilter,onCellClick,onBookingClick,holidays,teamEvents,teamMembers,extraCleanings}){
+  const {apartments}=React.useContext(AptCtx)
+  const colors=React.useContext(ColorsCtx)
+  const today=dayjs()
+  const year=currentDate.year()
+  const {months,allDays}=React.useMemo(()=>buildYearDays(year),[year])
+  const offsets=React.useMemo(()=>buildOffsets(allDays),[allDays])
+  const totalW=allDays.length*CELL_W
+
+  const sorted=(calSort==='category'
+    ?[...apartments].sort((a,b)=>a.type.localeCompare(b.type)||a.name.localeCompare(b.name))
+    :[...apartments].sort((a,b)=>a.name.localeCompare(b.name))
+  ).filter(a=>!typeFilter||typeFilter==='all'||a.type===typeFilter)
+
+  const scrollRef=React.useRef(null)
+  React.useEffect(()=>{
+    if(scrollRef.current){
+      const todayStr=today.format('YYYY-MM-DD')
+      if(todayStr in offsets){
+        scrollRef.current.scrollLeft=Math.max(0,offsets[todayStr]+NAME_W-window.innerWidth/2)
+      }
+    }
+  },[year])
+
+  return (
+    <div className="flex-1 grid-scroll" ref={scrollRef}>
+      <div style={{minWidth:NAME_W+totalW}}>
+        <div className="sticky top-0 z-20 bg-white shadow-sm">
+          <div className="flex border-b border-gray-200">
+            <div className="sticky left-0 z-30 bg-white border-r border-gray-200 flex items-center px-2" style={{width:NAME_W,minWidth:NAME_W,height:22}}>
+              <span className="text-[10px] font-bold text-gray-400 uppercase">{year}</span>
+            </div>
+            {months.map(m=>(
+              <div key={m.month} className="flex-shrink-0 flex items-center justify-center border-r-2 border-gray-300 text-[10px] font-bold text-gray-600 uppercase tracking-wider bg-gray-50"
+                style={{width:m.days.length*CELL_W,height:22}}>
+                {m.label}
+              </div>
+            ))}
+          </div>
+          <div className="flex border-b-2 border-gray-200">
+            <div className="sticky left-0 z-30 bg-white border-r border-gray-200" style={{width:NAME_W,minWidth:NAME_W,height:26}}/>
+            {allDays.map(({dateStr,date})=>{
+              const isToday=date.isSame(today,'day')
+              const isWeekend=date.day()===0||date.day()===6
+              const isHoliday=holidays.some(h=>h.date===dateStr)
+              const holiday=holidays.find(h=>h.date===dateStr)
+              const dn=['D','L','M','X','J','V','S'][date.day()]
+              return (
+                <div key={dateStr}
+                  className="flex-shrink-0 flex flex-col items-center justify-center border-r border-gray-100"
+                  style={{width:CELL_W,height:26,backgroundColor:isToday?'#2563eb':isHoliday?'#fef08a':isWeekend?'#f1f5f9':'white',color:isToday?'white':isHoliday?'#854d0e':isWeekend?'#94a3b8':'#9ca3af'}}
+                  title={holiday?holiday.name:dateStr}>
+                  <span className="text-[7px] font-medium leading-none">{dn}</span>
+                  <span className="text-[10px] font-bold leading-none">{date.date()}</span>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+
+        <TeamSectionRows allDays={allDays} offsets={offsets} totalW={totalW} teamEvents={teamEvents} teamMembers={teamMembers} holidays={holidays}/>
+
+        {sorted.map((apt,i)=>{
+          const showHeader=calSort==='category'&&(i===0||sorted[i-1].type!==apt.type)
+          return (
+            <React.Fragment key={apt.id}>
+              {showHeader&&(
+                <div className="flex border-b border-gray-200 bg-gray-100" style={{height:22}}>
+                  <div className="sticky left-0 bg-gray-100 border-r border-gray-200 flex items-center px-3" style={{width:NAME_W,minWidth:NAME_W}}>
+                    <span className="text-[10px] font-bold text-gray-500 uppercase tracking-widest">{apt.type}</span>
+                  </div>
+                  <div style={{width:totalW}}/>
+                </div>
+              )}
+              <AptRowYear apartment={apt} allDays={allDays} offsets={offsets} totalW={totalW} bookings={bookings} onCellClick={onCellClick} onBookingClick={onBookingClick} isEven={i%2===0} holidays={holidays} extraCleanings={extraCleanings}/>
+            </React.Fragment>
+          )
+        })}
+
+        <div className="sticky left-0 flex flex-wrap gap-4 px-4 py-2.5 border-t bg-white text-xs text-gray-500">
+          {Object.entries(colors).map(([k,v])=>(
+            <span key={k} className="flex items-center gap-1.5">
+              <span className="w-3 h-3 rounded-sm border" style={{backgroundColor:v.bg,borderColor:v.border}}/>
+              {v.label}
+            </span>
+          ))}
+          <span className="flex items-center gap-1.5 pl-3 border-l"><span className="w-3 h-3 rounded-sm bg-yellow-200 border border-yellow-400"/>Feriado</span>
+          <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm bg-pink-100 border border-pink-300"/>Cumpleaños</span>
+          <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm bg-blue-100 border border-blue-300"/>Vacaciones</span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+
+// ─── MODAL APARTAMENTOS ───────────────────────────────────────────────────────
+
+const APT_TYPES=['1H/1B','2H/1B','2H/2B','3H/1.5B','3H/2B','Aliado']
+
+function ApartmentsModal({apartments,onUpdate,onClose}){
+  const [form,setForm]=React.useState({name:'',type:'1H/1B'})
+  const [editing,setEditing]=React.useState(null)
+  const [saving,setSaving]=React.useState(false)
+  const [search,setSearch]=React.useState('')
+  const slug=n=>n.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/(^-|-$)/g,'')
+  const save=async()=>{ const name=form.name.trim(); if(!name)return; setSaving(true); try{ if(editing){ await upsertApartment({id:editing.id,name,type:form.type}); onUpdate(apartments.map(a=>a.id===editing.id?{...a,name,type:form.type}:a)) }else{ const id=slug(name); if(apartments.some(a=>a.id===id)){alert('Ya existe un apartamento con ese nombre.');return}; await upsertApartment({id,name,type:form.type}); onUpdate([...apartments,{id,name,type:form.type}].sort((a,b)=>a.name.localeCompare(b.name))) }; setForm({name:'',type:'1H/1B'}); setEditing(null) }catch(e){alert('Error: '+e.message)}finally{setSaving(false)} }
+  const startEdit=apt=>{setEditing(apt);setForm({name:apt.name,type:apt.type})}
+  const cancelEdit=()=>{setEditing(null);setForm({name:'',type:'1H/1B'})}
+  const remove=async apt=>{ if(!confirm(`¿Eliminar "${apt.name}"? Solo hazlo si no tiene reservas.`))return; setSaving(true); try{await deleteApartment(apt.id);onUpdate(apartments.filter(a=>a.id!==apt.id))}catch(e){alert('Error: '+e.message)}finally{setSaving(false)} }
+  const filtered=apartments.filter(a=>a.name.toLowerCase().includes(search.toLowerCase()))
+  const inp="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4" onClick={onClose}>
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col" onClick={e=>e.stopPropagation()}>
+        <div className="flex items-center justify-between px-6 py-4 border-b flex-shrink-0">
+          <h2 className="text-lg font-bold text-gray-800">🏠 Gestionar apartamentos</h2>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-2xl w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100">&times;</button>
+        </div>
+        <div className="px-6 py-4 border-b flex-shrink-0 space-y-2">
+          <p className="text-xs text-gray-500 font-semibold uppercase">{editing?'Editando: '+editing.name:'Nuevo apartamento'}</p>
+          <input className={inp} placeholder="Nombre del apartamento..." value={form.name} onChange={e=>setForm(f=>({...f,name:e.target.value}))}/>
+          <div className="flex gap-2">
+            <div className="flex-1">
+              <input list="apt-types-list" className={inp} value={form.type} onChange={e=>setForm(f=>({...f,type:e.target.value}))} placeholder="Categoría (ej: 2H/2B)"/>
+              <datalist id="apt-types-list">{[...new Set([...APT_TYPES,...apartments.map(a=>a.type)])].sort().map(t=><option key={t} value={t}/>)}</datalist>
+            </div>
+            {editing&&<button onClick={cancelEdit} className="px-3 py-2 bg-gray-100 text-gray-600 rounded-lg text-sm hover:bg-gray-200">✕ Cancelar</button>}
+            <button onClick={save} disabled={saving||!form.name.trim()} className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700 disabled:opacity-50">{editing?'Guardar cambios':'+ Agregar'}</button>
+          </div>
+        </div>
+        <div className="px-6 py-3 border-b flex-shrink-0"><input className={inp} placeholder="Buscar apartamento..." value={search} onChange={e=>setSearch(e.target.value)}/></div>
+        <div className="overflow-y-auto flex-1">{filtered.length===0?<p className="text-sm text-gray-400 text-center py-8">Sin resultados</p>:<ul className="divide-y divide-gray-50">{filtered.map(a=><li key={a.id} className="flex items-center justify-between px-6 py-3 hover:bg-gray-50"><div><span className="text-sm font-medium text-gray-800">{a.name}</span><span className="ml-2 text-xs text-gray-400 bg-gray-100 px-1.5 py-0.5 rounded">{a.type}</span></div><div className="flex gap-2"><button onClick={()=>startEdit(a)} className="text-xs px-2.5 py-1 bg-blue-50 text-blue-600 hover:bg-blue-100 rounded-lg font-medium">Editar</button><button onClick={()=>remove(a)} disabled={saving} className="text-xs px-2.5 py-1 bg-red-50 text-red-400 hover:bg-red-100 rounded-lg font-medium">Eliminar</button></div></li>)}</ul>}</div>
+        <div className="px-6 py-3 border-t flex-shrink-0 bg-gray-50 rounded-b-2xl"><p className="text-xs text-gray-400 text-center">{apartments.length} apartamentos en total</p></div>
+      </div>
+    </div>
+  )
+}
+
+// ─── ALERTAS ──────────────────────────────────────────────────────────────────
+
+function AlertsBanner({bookings}){
+  const {aptMap}=React.useContext(AptCtx)
+  const [dismissed,setDismissed]=React.useState(false)
+  const tomorrow=dayjs().add(1,'day')
+  const checkInsTmw=bookings.filter(b=>dayjs(b.checkIn).isSame(tomorrow,'day'))
+  const cleaningsNow=bookings.filter(b=>!b.cleaningDone&&!dayjs(b.checkOut).isAfter(dayjs(),'day'))
+  const payAlerts=bookings.filter(b=>!toArr(b.status).includes('occupied')&&((b.depositAmount&&!b.depositPaid)||(b.preEntradaAmount&&!b.preEntradaPaid)))
+  const total=checkInsTmw.length+cleaningsNow.length+payAlerts.length
+  if(total===0||dismissed) return null
+  return (
+    <div className="flex-shrink-0 bg-amber-50 border-b border-amber-200 px-4 py-2 flex items-start gap-3">
+      <span className="flex-shrink-0 mt-0.5">⚠️</span>
+      <div className="flex-1 flex flex-wrap gap-x-6 gap-y-0.5 text-xs">
+        {checkInsTmw.length>0&&<span className="text-amber-800"><strong>Entradas mañana:</strong> {checkInsTmw.map(b=>`${aptMap[b.apartmentId]?.name||''} (${b.tenantName}${b.checkInTime?' '+b.checkInTime:''})`).join(', ')}</span>}
+        {cleaningsNow.length>0&&<span className="text-red-700"><strong>Limpiezas pendientes:</strong> {cleaningsNow.map(b=>aptMap[b.apartmentId]?.name||'').join(', ')}</span>}
+        {payAlerts.length>0&&<span className="text-red-700"><strong>Pagos pendientes:</strong> {payAlerts.length} reserva{payAlerts.length>1?'s':''}</span>}
+      </div>
+      <button onClick={()=>setDismissed(true)} className="text-amber-400 hover:text-amber-600 flex-shrink-0 text-lg leading-none">✕</button>
+    </div>
+  )
+}
+
+// ─── BÚSQUEDA ─────────────────────────────────────────────────────────────────
+
+function SearchPanel({bookings,onSelect,onClose}){
+  const {aptMap}=React.useContext(AptCtx)
+  const colors=React.useContext(ColorsCtx)
+  const [q,setQ]=React.useState('')
+  const inputRef=React.useRef()
+  React.useEffect(()=>{inputRef.current?.focus()},[])
+  const lq=q.toLowerCase().trim()
+  const results=lq.length<2?[]:bookings.filter(b=>b.tenantName.toLowerCase().includes(lq)||(aptMap[b.apartmentId]?.name||'').toLowerCase().includes(lq)||(b.tenantPhone||'').includes(lq)).slice(0,8)
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-start justify-center pt-20 px-4" onClick={onClose}>
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg" onClick={e=>e.stopPropagation()}>
+        <div className="flex items-center gap-3 px-4 py-3 border-b">
+          <span className="text-gray-400">🔍</span>
+          <input ref={inputRef} value={q} onChange={e=>setQ(e.target.value)} placeholder="Buscar inquilino, apartamento, teléfono..." className="flex-1 text-sm outline-none text-gray-700 placeholder-gray-400"/>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl leading-none">✕</button>
+        </div>
+        {q.length<2?<p className="text-xs text-gray-400 text-center py-6">Escribe al menos 2 caracteres</p>
+          :results.length===0?<p className="text-xs text-gray-400 text-center py-6">Sin resultados para "{q}"</p>
+          :<ul className="divide-y divide-gray-50 max-h-72 overflow-y-auto">{results.map(b=>{const s=displayStyle(b.status,colors),apt=aptMap[b.apartmentId];return <li key={b.id} onClick={()=>{onSelect(b);onClose()}} className="flex items-center gap-3 px-4 py-3 cursor-pointer hover:bg-slate-50"><span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{backgroundColor:s.bg}}/><div className="flex-1 min-w-0"><div className="text-sm font-semibold text-gray-800">{b.tenantName}</div><div className="text-xs text-gray-400">{apt?.name||''} · {b.checkIn} → {b.checkOut}</div></div>{b.tenantPhone&&<span className="text-xs text-gray-300">{b.tenantPhone}</span>}</li>})}</ul>}
+      </div>
+    </div>
+  )
+}
+
+// ─── HISTORIAL ────────────────────────────────────────────────────────────────
+
+function AuditLogModal({onClose}){
+  const {aptMap}=React.useContext(AptCtx)
+  const [log,setLog]=React.useState([])
+  const [loading,setLoading]=React.useState(true)
+  React.useEffect(()=>{fetchAuditLog().then(setLog).catch(()=>{}).finally(()=>setLoading(false))},[])
+  const aLabel={create:'✅ Creada',update:'✏️ Editada',delete:'🗑 Eliminada'}
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4" onClick={onClose}>
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[80vh] flex flex-col" onClick={e=>e.stopPropagation()}>
+        <div className="flex items-center justify-between px-6 py-4 border-b flex-shrink-0">
+          <h2 className="text-lg font-bold text-gray-800">📋 Historial de cambios</h2>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-2xl w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100">&times;</button>
+        </div>
+        <div className="overflow-y-auto flex-1 px-6 py-4">
+          {loading?<p className="text-sm text-gray-400 text-center py-8">Cargando...</p>
+            :log.length===0?<p className="text-sm text-gray-400 text-center py-8">Sin historial todavía</p>
+            :<ul className="space-y-3">{log.map(l=><li key={l.id} className="text-sm border-b border-gray-50 pb-3"><div className="flex items-center gap-2 flex-wrap"><span className="font-medium">{aLabel[l.action]||l.action}</span>{l.details?.tenantName&&<span className="text-gray-700">— {l.details.tenantName}</span>}{l.details?.apartmentId&&<span className="text-gray-400 text-xs bg-gray-100 px-1.5 py-0.5 rounded">{aptMap[l.details.apartmentId]?.name||l.details.apartmentId}</span>}</div><div className="text-xs text-gray-400 mt-0.5">{l.user_name&&<span className="font-medium text-gray-600">{l.user_name} · </span>}{dayjs(l.created_at).format('DD MMM YYYY HH:mm')}</div></li>)}</ul>}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ─── MODAL COLORES EDITABLES ──────────────────────────────────────────────────
+
+function ColorsModal({colors,onUpdate,onClose}){
+  const [local,setLocal]=React.useState(()=>JSON.parse(JSON.stringify(colors)))
+  const [saving,setSaving]=React.useState(false)
+  const [newLabel,setNewLabel]=React.useState('')
+  const [saveError,setSaveError]=React.useState(null)
+  const save=async()=>{
+    setSaving(true)
+    setSaveError(null)
+    try{
+      const entries=Object.entries(local)
+      for(const [k,v] of entries){
+        const row={status_name:k, bg_color:v.bg||'#e5e7eb', border_color:v.border||'#9ca3af', text_color:v.text||'#374151', label:v.label||k}
+        const {error}=await db.from('status_colors').upsert(row,{onConflict:'status_name'})
+        if(error) throw new Error(`"${v.label}": ${error.message}`)
+      }
+      const fresh=await fetchStatusColors()
+      onUpdate(fresh)
+      onClose()
+    }catch(e){setSaveError(e.message)}
+    finally{setSaving(false)}
+  }
+  const update=(k,field,val)=>setLocal(p=>({...p,[k]:{...p[k],[field]:val}}))
+  const addStatus=()=>{
+    const label=newLabel.trim(); if(!label) return
+    const key='custom_'+label.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'_')
+    if(local[key]){alert('Ya existe un estado con ese nombre.');return}
+    setLocal(p=>({...p,[key]:{label,bg:'#e5e7eb',border:'#9ca3af',text:'#374151'}}))
+    setNewLabel('')
+  }
+  const removeStatus=async(k)=>{
+    if(!confirm(`¿Eliminar el estado "${local[k].label}"?`)) return
+    try{ await db.from('status_colors').delete().eq('status_name',k) }catch(e){}
+    setLocal(p=>{ const n={...p}; delete n[k]; return n })
+  }
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4" onClick={onClose}>
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[85vh] flex flex-col" onClick={e=>e.stopPropagation()}>
+        <div className="flex items-center justify-between px-6 py-4 border-b flex-shrink-0">
+          <h2 className="text-lg font-bold text-gray-800">🎨 Estados y colores</h2>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-2xl w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100">&times;</button>
+        </div>
+        <div className="overflow-y-auto flex-1 px-6 py-4 space-y-4">
+          <p className="text-xs text-gray-400">Crea nuevos estados y personaliza sus colores. Los cambios se guardan para todo el equipo.</p>
+          {/* Nuevo estado */}
+          <div className="flex gap-2">
+            <input type="text" value={newLabel} onChange={e=>setNewLabel(e.target.value)} onKeyDown={e=>e.key==='Enter'&&addStatus()} placeholder="Nombre del nuevo estado..." className="flex-1 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"/>
+            <button onClick={addStatus} disabled={!newLabel.trim()} className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700 disabled:opacity-40">+ Añadir</button>
+          </div>
+          {Object.entries(local).map(([k,v])=>(
+            <div key={k} className="rounded-xl border border-gray-100 p-4">
+              <div className="flex items-center justify-between mb-3">
+                <input type="text" value={v.label} onChange={e=>update(k,'label',e.target.value)} className="text-sm font-semibold text-gray-700 border-b border-transparent hover:border-gray-200 focus:border-blue-400 outline-none bg-transparent w-36"/>
+                <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 px-3 py-1.5 rounded-full border text-xs font-medium" style={{backgroundColor:v.bg,borderColor:v.border,color:v.text}}>
+                    {v.label}
+                  </div>
+                  <button onClick={()=>removeStatus(k)} className="text-gray-300 hover:text-red-400 text-lg leading-none" title="Eliminar estado">&times;</button>
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                {[['bg','Fondo'],['border','Borde'],['text','Texto']].map(([field,lbl])=>(
+                  <div key={field}>
+                    <label className="block text-[10px] text-gray-400 uppercase font-semibold mb-1">{lbl}</label>
+                    <div className="flex items-center gap-2">
+                      <input type="color" value={v[field]} onChange={e=>update(k,field,e.target.value)} className="w-8 h-8"/>
+                      <input type="text" value={v[field]} onChange={e=>update(k,field,e.target.value)} className="flex-1 text-xs border border-gray-200 rounded px-2 py-1 font-mono"/>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="px-6 py-4 border-t flex-shrink-0 space-y-2">
+          {saveError&&<p className="text-xs text-red-500 bg-red-50 rounded-lg px-3 py-2">{saveError}</p>}
+          <div className="flex gap-3">
+            <button onClick={onClose} className="flex-1 py-2 bg-gray-100 text-gray-600 rounded-lg text-sm font-medium hover:bg-gray-200">Cancelar</button>
+            <button onClick={save} disabled={saving} className="flex-1 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 flex items-center justify-center gap-2">
+              {saving&&<span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin"/>}
+              Guardar
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ─── VISTA EQUIPO ─────────────────────────────────────────────────────────────
+
+const EVENT_TYPES=[
+  {value:'birthday',label:'🎂 Cumpleaños',color:'#fce7f3'},
+  {value:'vacation',label:'🏖 Vacaciones',color:'#dbeafe'},
+  {value:'incident',label:'⚠️ Incidencia',color:'#fee2e2'},
+  {value:'holiday',label:'🎉 Feriado',color:'#fef9c3'},
+  {value:'other',label:'📌 Otro',color:'#f3f4f6'},
+]
+
+function TeamView({currentDate,onEventsChange,onMembersChange}){
+  const [members,setMembers]=React.useState([])
+  const [events,setEvents]=React.useState([])
+  const [holidays,setHolidays]=React.useState([])
+  const [loading,setLoading]=React.useState(true)
+  const [showMemberForm,setShowMemberForm]=React.useState(false)
+  const [showEventForm,setShowEventForm]=React.useState(false)
+  const [editingEvent,setEditingEvent]=React.useState(null)
+  const [editingMember,setEditingMember]=React.useState(null)
+  const [saving,setSaving]=React.useState(false)
+  const [activeSection,setActiveSection]=React.useState('events')
+
+  React.useEffect(()=>{
+    Promise.all([fetchTeamMembers(),fetchTeamEvents(),fetchHolidays(currentDate.year())])
+      .then(([m,e,h])=>{setMembers(m);setEvents(e);setHolidays(h)})
+      .catch(()=>{})
+      .finally(()=>setLoading(false))
+  },[currentDate.year()])
+
+  const monthStart=currentDate.startOf('month'),monthEnd=currentDate.endOf('month')
+  const monthEvents=events.filter(e=>dayjs(e.start_date).isBefore(monthEnd)&&dayjs(e.end_date||e.start_date).isAfter(monthStart.subtract(1,'day')))
+  const monthHolidays=holidays.filter(h=>dayjs(h.date).isSame(currentDate,'month'))
+
+  const saveEvent=async(form)=>{
+    setSaving(true)
+    try{
+      const ev={id:form.id||crypto.randomUUID(),member_id:form.member_id||null,type:form.type,title:form.title,start_date:form.start_date,end_date:form.end_date||form.start_date,notes:form.notes||null,recurring:!!form.recurring}
+      await upsertTeamEvent(ev)
+      const updated=await fetchTeamEvents(); setEvents(updated); if(onEventsChange)onEventsChange(updated)
+      setShowEventForm(false); setEditingEvent(null)
+    }catch(e){alert('Error: '+e.message)}
+    finally{setSaving(false)}
+  }
+
+  const removeEvent=async(id)=>{
+    if(!confirm('¿Eliminar este evento?'))return
+    try{await deleteTeamEvent(id);setEvents(events.filter(e=>e.id!==id))}catch(e){alert('Error: '+e.message)}
+  }
+
+  const saveMember=async(form)=>{
+    setSaving(true)
+    try{
+      const m={id:form.id||crypto.randomUUID(),name:form.name,color:form.color,role:form.role||null}
+      await upsertTeamMember(m)
+      const updated=await fetchTeamMembers(); setMembers(updated); if(onMembersChange)onMembersChange(updated)
+      setShowMemberForm(false); setEditingMember(null)
+    }catch(e){alert('Error: '+e.message)}
+    finally{setSaving(false)}
+  }
+
+  const removeMember=async(id)=>{
+    if(!confirm('¿Eliminar este miembro?'))return
+    try{await deleteTeamMember(id);setMembers(members.filter(m=>m.id!==id))}catch(e){alert('Error: '+e.message)}
+  }
+
+  const saveHoliday=async(form)=>{
+    setSaving(true)
+    try{
+      const h={id:form.id||crypto.randomUUID(),date:form.date,name:form.name,country:'ES'}
+      await upsertHoliday(h)
+      const updated=await fetchHolidays(currentDate.year()); setHolidays(updated)
+      setEditingMember(null)
+    }catch(e){alert('Error: '+e.message)}
+    finally{setSaving(false)}
+  }
+
+  const removeHoliday=async(id)=>{
+    if(!confirm('¿Eliminar este feriado?'))return
+    try{await deleteHoliday(id);setHolidays(holidays.filter(h=>h.id!==id))}catch(e){alert('Error: '+e.message)}
+  }
+
+  if(loading) return <div className="flex-1 flex items-center justify-center"><span className="text-gray-400 text-sm">Cargando equipo...</span></div>
+
+  return (
+    <div className="flex-1 overflow-auto bg-slate-50">
+      <div className="max-w-4xl mx-auto px-4 py-6 space-y-5">
+        {/* Subtabs */}
+        <div className="flex gap-2 bg-white rounded-xl border border-gray-200 p-1 w-fit">
+          {[['events','📅 Eventos'],['members','👥 Equipo'],['holidays','🎉 Feriados']].map(([v,l])=>(
+            <button key={v} onClick={()=>setActiveSection(v)} className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors ${activeSection===v?'bg-blue-600 text-white':'text-gray-500 hover:bg-gray-50'}`}>{l}</button>
+          ))}
+        </div>
+
+        {/* EVENTOS */}
+        {activeSection==='events'&&(
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-gray-700">Eventos de {MONTHS_ES[currentDate.month()]}</h3>
+              <button onClick={()=>{setEditingEvent(null);setShowEventForm(true)}} className="flex items-center gap-1 px-3 py-1.5 bg-blue-600 text-white rounded-lg text-xs font-semibold hover:bg-blue-700">+ Añadir evento</button>
+            </div>
+            {showEventForm&&<EventForm members={members} event={editingEvent} onSave={saveEvent} onCancel={()=>{setShowEventForm(false);setEditingEvent(null)}} saving={saving}/>}
+            {monthEvents.length===0&&monthHolidays.length===0?<div className="bg-white rounded-xl border p-10 text-center text-gray-400"><div className="text-4xl mb-2">📅</div><div className="text-sm">Sin eventos este mes</div></div>
+              :<div className="space-y-2">
+                {monthHolidays.map(h=>(
+                  <div key={h.id} className="bg-yellow-50 border border-yellow-200 rounded-xl px-4 py-3 flex items-center justify-between">
+                    <div className="flex items-center gap-3"><span className="text-lg">🎉</span><div><div className="text-sm font-semibold text-yellow-800">{h.name}</div><div className="text-xs text-yellow-600">{dayjs(h.date).format('DD MMM YYYY')} · Feriado</div></div></div>
+                    <button onClick={()=>removeHoliday(h.id)} className="text-yellow-300 hover:text-red-400 text-lg leading-none">&times;</button>
+                  </div>
+                ))}
+                {monthEvents.map(ev=>{
+                  const member=members.find(m=>m.id===ev.member_id)
+                  const evType=EVENT_TYPES.find(t=>t.value===ev.type)||EVENT_TYPES[4]
+                  return <div key={ev.id} className="bg-white border border-gray-100 rounded-xl px-4 py-3 flex items-center justify-between shadow-sm">
+                    <div className="flex items-center gap-3">
+                      <span className="text-lg">{evType.label.split(' ')[0]}</span>
+                      <div>
+                        <div className="text-sm font-semibold text-gray-800">{ev.title}</div>
+                        <div className="text-xs text-gray-400">
+                          {dayjs(ev.start_date).format('DD MMM')}{ev.end_date!==ev.start_date?` → ${dayjs(ev.end_date).format('DD MMM')}`:''} 
+                          {member&&<span className="ml-2" style={{color:member.color}}>● {member.name}</span>}
+                          {ev.recurring&&<span className="ml-2 text-blue-400">↻ recurrente</span>}
+                        </div>
+                        {ev.notes&&<div className="text-xs text-gray-400 italic mt-0.5">{ev.notes}</div>}
+                      </div>
+                    </div>
+                    <div className="flex gap-2">
+                      <button onClick={()=>{setEditingEvent(ev);setShowEventForm(true)}} className="text-xs px-2 py-1 bg-blue-50 text-blue-600 hover:bg-blue-100 rounded-lg">Editar</button>
+                      <button onClick={()=>removeEvent(ev.id)} className="text-gray-300 hover:text-red-400 text-lg leading-none">&times;</button>
+                    </div>
+                  </div>
+                })}
+              </div>}
+          </div>
+        )}
+
+        {/* EQUIPO */}
+        {activeSection==='members'&&(
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-gray-700">Miembros del equipo</h3>
+              <button onClick={()=>{setEditingMember({});setShowMemberForm(true)}} className="flex items-center gap-1 px-3 py-1.5 bg-blue-600 text-white rounded-lg text-xs font-semibold hover:bg-blue-700">+ Añadir persona</button>
+            </div>
+            {showMemberForm&&<MemberForm member={editingMember} onSave={saveMember} onCancel={()=>{setShowMemberForm(false);setEditingMember(null)}} saving={saving}/>}
+            {members.length===0?<div className="bg-white rounded-xl border p-10 text-center text-gray-400"><div className="text-4xl mb-2">👥</div><div className="text-sm">Agrega los miembros del equipo</div></div>
+              :<div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {members.map(m=>(
+                  <div key={m.id} className="bg-white border border-gray-100 rounded-xl p-4 flex items-center gap-3 shadow-sm">
+                    <div className="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-sm flex-shrink-0" style={{backgroundColor:m.color}}>{m.name.charAt(0).toUpperCase()}</div>
+                    <div className="flex-1 min-w-0"><div className="font-semibold text-gray-800 text-sm">{m.name}</div>{m.role&&<div className="text-xs text-gray-400">{m.role}</div>}</div>
+                    <div className="flex gap-2">
+                      <button onClick={()=>{setEditingMember(m);setShowMemberForm(true)}} className="text-xs px-2 py-1 bg-blue-50 text-blue-600 hover:bg-blue-100 rounded-lg">Editar</button>
+                      <button onClick={()=>removeMember(m.id)} className="text-gray-300 hover:text-red-400 text-lg leading-none">&times;</button>
+                    </div>
+                  </div>
+                ))}
+              </div>}
+          </div>
+        )}
+
+        {/* FERIADOS */}
+        {activeSection==='holidays'&&(
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-gray-700">Feriados {currentDate.year()}</h3>
+              <button onClick={()=>setEditingMember({isHoliday:true})} className="flex items-center gap-1 px-3 py-1.5 bg-yellow-500 text-white rounded-lg text-xs font-semibold hover:bg-yellow-600">+ Añadir feriado</button>
+            </div>
+            {editingMember?.isHoliday&&<HolidayForm onSave={saveHoliday} onCancel={()=>setEditingMember(null)} saving={saving}/>}
+            {holidays.length===0?<div className="bg-white rounded-xl border p-10 text-center text-gray-400"><div className="text-4xl mb-2">🎉</div><div className="text-sm">No hay feriados registrados para {currentDate.year()}</div></div>
+              :<div className="space-y-2">
+                {holidays.sort((a,b)=>a.date.localeCompare(b.date)).map(h=>(
+                  <div key={h.id} className="bg-white border border-gray-100 rounded-xl px-4 py-3 flex items-center justify-between shadow-sm">
+                    <div className="flex items-center gap-3"><span className="text-lg">🎉</span><div><div className="text-sm font-semibold text-gray-800">{h.name}</div><div className="text-xs text-gray-400">{dayjs(h.date).format('dddd DD [de] MMMM YYYY')}</div></div></div>
+                    <button onClick={()=>removeHoliday(h.id)} className="text-gray-300 hover:text-red-400 text-lg leading-none">&times;</button>
+                  </div>
+                ))}
+              </div>}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// ─── FORMULARIOS EQUIPO ───────────────────────────────────────────────────────
+
+function EventForm({members,event,onSave,onCancel,saving}){
+  const [form,setForm]=React.useState({id:event?.id||'',member_id:event?.member_id||'',type:event?.type||'birthday',title:event?.title||'',start_date:event?.start_date||'',end_date:event?.end_date||'',notes:event?.notes||'',recurring:event?.recurring||false})
+  const inp="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
+  return (
+    <div className="bg-white border border-blue-100 rounded-xl p-4 space-y-3">
+      <p className="text-xs font-bold text-gray-400 uppercase">{event?.id?'Editar evento':'Nuevo evento'}</p>
+      <div className="grid grid-cols-2 gap-3">
+        <div><label className="block text-xs text-gray-500 mb-1">Tipo</label><select value={form.type} onChange={e=>setForm(p=>({...p,type:e.target.value}))} className={inp}>{EVENT_TYPES.map(t=><option key={t.value} value={t.value}>{t.label}</option>)}</select></div>
+        <div><label className="block text-xs text-gray-500 mb-1">Persona (opcional)</label><select value={form.member_id} onChange={e=>setForm(p=>({...p,member_id:e.target.value}))} className={inp}><option value="">— General —</option>{members.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select></div>
+      </div>
+      <div><label className="block text-xs text-gray-500 mb-1">Título</label><input type="text" value={form.title} onChange={e=>setForm(p=>({...p,title:e.target.value}))} placeholder="Ej: Vacaciones María, Cumple Juan..." className={inp}/></div>
+      <div className="grid grid-cols-2 gap-3">
+        <div><label className="block text-xs text-gray-500 mb-1">Fecha inicio</label><input type="date" value={form.start_date} onChange={e=>setForm(p=>({...p,start_date:e.target.value}))} className={inp}/></div>
+        <div><label className="block text-xs text-gray-500 mb-1">Fecha fin (opcional)</label><input type="date" value={form.end_date} onChange={e=>setForm(p=>({...p,end_date:e.target.value}))} className={inp}/></div>
+      </div>
+      <div><label className="block text-xs text-gray-500 mb-1">Notas</label><input type="text" value={form.notes} onChange={e=>setForm(p=>({...p,notes:e.target.value}))} placeholder="Detalles adicionales..." className={inp}/></div>
+      <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={form.recurring} onChange={e=>setForm(p=>({...p,recurring:e.target.checked}))} className="rounded"/><span className="text-xs text-gray-600">Evento recurrente (anual)</span></label>
+      <div className="flex gap-2 pt-1">
+        <button onClick={onCancel} className="flex-1 py-2 bg-gray-100 text-gray-600 rounded-lg text-sm font-medium hover:bg-gray-200">Cancelar</button>
+        <button onClick={()=>{if(!form.title||!form.start_date)return;onSave(form)}} disabled={saving||!form.title||!form.start_date} className="flex-1 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700 disabled:opacity-50">Guardar</button>
+      </div>
+    </div>
+  )
+}
+
+function MemberForm({member,onSave,onCancel,saving}){
+  const [form,setForm]=React.useState({id:member?.id||'',name:member?.name||'',color:member?.color||'#6366f1',role:member?.role||''})
+  const inp="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
+  return (
+    <div className="bg-white border border-blue-100 rounded-xl p-4 space-y-3">
+      <p className="text-xs font-bold text-gray-400 uppercase">{member?.id?'Editar persona':'Nueva persona'}</p>
+      <div className="grid grid-cols-2 gap-3">
+        <div><label className="block text-xs text-gray-500 mb-1">Nombre</label><input type="text" value={form.name} onChange={e=>setForm(p=>({...p,name:e.target.value}))} placeholder="Nombre completo" className={inp}/></div>
+        <div><label className="block text-xs text-gray-500 mb-1">Rol</label><input type="text" value={form.role} onChange={e=>setForm(p=>({...p,role:e.target.value}))} placeholder="Ej: Coordinadora, Admin..." className={inp}/></div>
+      </div>
+      <div><label className="block text-xs text-gray-500 mb-1">Color</label><div className="flex items-center gap-3"><input type="color" value={form.color} onChange={e=>setForm(p=>({...p,color:e.target.value}))} className="w-10 h-10 rounded-lg"/><span className="text-sm font-mono text-gray-500">{form.color}</span><div className="w-8 h-8 rounded-full border border-gray-200" style={{backgroundColor:form.color}}/></div></div>
+      <div className="flex gap-2 pt-1">
+        <button onClick={onCancel} className="flex-1 py-2 bg-gray-100 text-gray-600 rounded-lg text-sm font-medium hover:bg-gray-200">Cancelar</button>
+        <button onClick={()=>{if(!form.name)return;onSave(form)}} disabled={saving||!form.name} className="flex-1 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700 disabled:opacity-50">Guardar</button>
+      </div>
+    </div>
+  )
+}
+
+function HolidayForm({onSave,onCancel,saving}){
+  const [form,setForm]=React.useState({date:'',name:''})
+  const inp="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
+  return (
+    <div className="bg-yellow-50 border border-yellow-200 rounded-xl p-4 space-y-3">
+      <p className="text-xs font-bold text-yellow-700 uppercase">Nuevo feriado</p>
+      <div className="grid grid-cols-2 gap-3">
+        <div><label className="block text-xs text-gray-500 mb-1">Fecha</label><input type="date" value={form.date} onChange={e=>setForm(p=>({...p,date:e.target.value}))} className={inp}/></div>
+        <div><label className="block text-xs text-gray-500 mb-1">Nombre</label><input type="text" value={form.name} onChange={e=>setForm(p=>({...p,name:e.target.value}))} placeholder="Ej: Día de la Hispanidad" className={inp}/></div>
+      </div>
+      <div className="flex gap-2">
+        <button onClick={onCancel} className="flex-1 py-2 bg-gray-100 text-gray-600 rounded-lg text-sm font-medium hover:bg-gray-200">Cancelar</button>
+        <button onClick={()=>{if(!form.date||!form.name)return;onSave(form)}} disabled={saving||!form.date||!form.name} className="flex-1 py-2 bg-yellow-500 text-white rounded-lg text-sm font-semibold hover:bg-yellow-600 disabled:opacity-50">Guardar feriado</button>
+      </div>
+    </div>
+  )
+}
+
+// ─── HELPERS ──────────────────────────────────────────────────────────────────
+
+function downloadICS(b,next,aptMap){
+  const apt=aptMap[b.apartmentId]?.name||b.apartmentId
+  const d=b.checkOut.replace(/-/g,''),t=(b.checkOutTime||'12:00').replace(':','')
+  const t2=(b.checkOutTime?String(Number(b.checkOutTime.split(':')[0])+2).padStart(2,'0')+b.checkOutTime.slice(2):'14:00').replace(':','')
+  const alarm1=`BEGIN:VALARM\nTRIGGER:-P7D\nACTION:DISPLAY\nDESCRIPTION:Limpieza ${apt} en 7 días\nEND:VALARM`
+  const alarm2=`BEGIN:VALARM\nTRIGGER:-P2D\nACTION:DISPLAY\nDESCRIPTION:Limpieza ${apt} en 2 días\nEND:VALARM`
+  const desc=[`Inquilino: ${b.tenantName}`,b.cleanerName?`Asignada a: ${b.cleanerName}`:'',next?`Próxima entrada: ${next.checkIn}${next.checkInTime?' '+next.checkInTime:''}`:' Sin próxima reserva'].filter(Boolean).join('\\n')
+  const ics=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//CalendarioBHM//ES','BEGIN:VEVENT',`UID:${b.id}-clean@bhm`,`DTSTART:${d}T${t}00`,`DTEND:${d}T${t2}00`,`SUMMARY:🧹 Limpieza ${apt}`,`DESCRIPTION:${desc}`,alarm1,alarm2,'END:VEVENT','END:VCALENDAR'].join('\n')
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([ics],{type:'text/calendar'})); a.download=`limpieza-${apt.replace(/ /g,'-')}-${b.checkOut}.ics`; a.click()
+}
+
+function useIsMobile(bp=640){
+  const [m,setM]=React.useState(()=>window.innerWidth<bp)
+  React.useEffect(()=>{const h=()=>setM(window.innerWidth<bp);window.addEventListener('resize',h);return()=>window.removeEventListener('resize',h)},[bp])
+  return m
+}
+
+// ─── APP ─────────────────────────────────────────────────────────────────────
+
+function App(){
+  const [bookings,setBookings]=React.useState([])
+  const [cleaners,setCleaners]=React.useState([])
+  const [loading,setLoading]=React.useState(true)
+  const [error,setError]=React.useState(null)
+  const [online,setOnline]=React.useState(false)
+  const [saving,setSaving]=React.useState(false)
+  const [currentDate,setCurrentDate]=React.useState(dayjs())
+  const [activeTab,setActiveTab]=React.useState('calendar')
+  const [modal,setModal]=React.useState(null)
+  const [showCleanersMgr,setShowCleanersMgr]=React.useState(false)
+  const [apartments,setApartments]=React.useState(APARTMENTS)
+  const aptMap=React.useMemo(()=>Object.fromEntries(apartments.map(a=>[a.id,a])),[apartments])
+  const [showAptsMgr,setShowAptsMgr]=React.useState(false)
+  const [calSort,setCalSort]=React.useState('category')
+  const [showSearch,setShowSearch]=React.useState(false)
+  const [showAuditLog,setShowAuditLog]=React.useState(false)
+  const [calTypeFilter,setCalTypeFilter]=React.useState('all')
+  const [currentUser,setCurrentUser]=React.useState(()=>localStorage.getItem('bhm_user')||'')
+  const [colors,setColors]=React.useState(DEFAULT_STATUS_COLORS)
+  const [showColors,setShowColors]=React.useState(false)
+  const [colorsOpenKey,setColorsOpenKey]=React.useState(0)
+  const [holidays,setHolidays]=React.useState([])
+  const [teamEvents,setTeamEvents]=React.useState([])
+  const [teamMembers,setTeamMembers]=React.useState([])
+  const [extraCleanings,setExtraCleanings]=React.useState([])
+
+  React.useEffect(()=>{
+    Promise.all([fetchBookings(),fetchCleaners(),fetchApartments(),fetchStatusColors(),fetchHolidays(currentDate.year()),fetchTeamEvents(),fetchTeamMembers(),fetchAllExtraCleanings()])
+      .then(([b,c,a,col,h,te,tm,ec])=>{ setBookings(b); setCleaners(c); if(a.length>0)setApartments(a); setColors(col); setHolidays(h); setTeamEvents(te); setTeamMembers(tm); setExtraCleanings(ec); setLoading(false) })
+      .catch(e=>{ setError(e.message); setLoading(false) })
+    const channel=db.channel('live')
+      .on('postgres_changes',{event:'*',schema:'public',table:'bookings'},()=>fetchBookings().then(setBookings))
+      .on('postgres_changes',{event:'*',schema:'public',table:'cleaners'},()=>fetchCleaners().then(setCleaners))
+      .subscribe(status=>setOnline(status==='SUBSCRIBED'))
+    return ()=>db.removeChannel(channel)
+  },[])
+
+  React.useEffect(()=>{
+    fetchHolidays(currentDate.year()).then(h=>setHolidays(h)).catch(()=>{})
+  },[currentDate.year()])
+
+  const handleSave=async form=>{
+    setSaving(true)
+    try{ const b={...form,id:form.id||crypto.randomUUID()}; await upsertBooking(b); await logAudit(form.id?'update':'create',b.id,{tenantName:b.tenantName,apartmentId:b.apartmentId},currentUser); const updated=await fetchBookings(); setBookings(updated); setModal(null) }
+    catch(e){alert('Error al guardar: '+e.message)}
+    finally{setSaving(false)}
+  }
+  const handleDelete=async id=>{
+    if(!window.confirm('¿Eliminar esta reserva?'))return
+    setSaving(true)
+    try{ const bookingToDelete=bookings.find(x=>x.id===id); await deleteBooking(id); await logAudit('delete',id,{tenantName:bookingToDelete?.tenantName,apartmentId:bookingToDelete?.apartmentId},currentUser); const updated=await fetchBookings(); setBookings(updated); setModal(null) }
+    catch(e){alert('Error: '+e.message)}
+    finally{setSaving(false)}
+  }
+  const handleToggleDone=async id=>{
+    const b=bookings.find(x=>x.id===id); if(!b)return
+    try{ await upsertBooking({...b,cleaningDone:!b.cleaningDone}); const updated=await fetchBookings(); setBookings(updated) }
+    catch(e){alert('Error: '+e.message)}
+  }
+  const handleCellClick=(apt,dateStr)=>setModal({type:'new',apartmentId:apt.id,checkIn:dateStr})
+  const handleBookingClick=booking=>setModal({type:'detail',booking})
+
+  const monthStart=currentDate.startOf('month'),monthEnd=currentDate.endOf('month')
+  const activeCount=new Set(bookings.filter(b=>dayjs(b.checkIn).isBefore(monthEnd)&&dayjs(b.checkOut).isAfter(monthStart)).map(b=>b.apartmentId)).size
+  const pendingClean=bookings.filter(b=>!b.cleaningDone).length
+  const payAlerts=bookings.filter(b=>!toArr(b.status).includes('occupied')&&((b.depositAmount&&!b.depositPaid)||(b.preEntradaAmount&&!b.preEntradaPaid))).length
+  const monthLabel=`${MONTHS_ES[currentDate.month()]} ${currentDate.year()}`
+  const availableTypes=[...new Set(apartments.map(a=>a.type))].sort()
+
+  const tabs=[
+    {id:'calendar',icon:'🗓',label:'Calendario'},
+    {id:'cleanings',icon:'🧹',label:'Limpiezas',badge:pendingClean},
+    {id:'finance',icon:'💰',label:'Finanzas',badge:payAlerts,badgeRed:true},
+    {id:'dashboard',icon:'📊',label:'Dashboard'},
+    {id:'team',icon:'👥',label:'Equipo'},
+  ]
+
+  if(loading) return <LoadingScreen/>
+  if(error) return <ErrorScreen error={error}/>
+
+  return (
+    <AptCtx.Provider value={{apartments,aptMap}}>
+    <ColorsCtx.Provider value={colors}>
+    <div style={{height:'100dvh'}} className="flex flex-col bg-slate-50">
+      <header className="flex-shrink-0 bg-white border-b border-gray-200 shadow-sm">
+        {/* Fila 1 */}
+        <div className="flex items-center gap-2 px-3 py-2">
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <span className="text-xl">🏠</span>
+            <div>
+              <h1 className="text-sm font-bold text-gray-800 leading-tight">Calendario BHM</h1>
+              <div className="flex items-center gap-1">
+                <span className={`w-1.5 h-1.5 rounded-full ${online?'bg-emerald-400':'bg-gray-300'}`}/>
+                <p className="text-[10px] text-gray-400 leading-tight">{online?`${activeCount} activos · en vivo`:'Reconectando...'}</p>
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-1 bg-gray-100 rounded-xl px-1 py-0.5 ml-2 flex-shrink-0">
+            <button onClick={()=>setCurrentDate(d=>d.subtract(1,'year'))} className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-white hover:shadow-sm text-gray-600 font-bold text-lg">‹</button>
+            <span className="text-xs font-semibold text-gray-700 w-14 text-center">{currentDate.year()}</span>
+            <button onClick={()=>setCurrentDate(d=>d.add(1,'year'))} className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-white hover:shadow-sm text-gray-600 font-bold text-lg">›</button>
+          </div>
+          <button onClick={()=>setCurrentDate(dayjs())} className="px-2 py-1 text-[11px] font-semibold text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg flex-shrink-0">Hoy</button>
+          <div className="ml-auto flex gap-1.5 flex-shrink-0">
+            <button onClick={()=>setShowSearch(true)} className="flex items-center justify-center w-8 h-8 border border-gray-200 text-gray-600 rounded-lg hover:bg-gray-50 text-base">🔍</button>
+            <button id="btn-open-colors" onClick={()=>{setColorsOpenKey(k=>k+1);setShowColors(true)}} className="flex items-center justify-center w-8 h-8 border border-gray-200 text-gray-600 rounded-lg hover:bg-gray-50 text-base" title="Colores de estados">🎨</button>
+            <button onClick={()=>setShowAuditLog(true)} className="hidden sm:flex items-center justify-center w-8 h-8 border border-gray-200 text-gray-600 rounded-lg hover:bg-gray-50 text-base">📋</button>
+            {activeTab==='cleanings'&&<button onClick={()=>setShowCleanersMgr(true)} className="flex items-center justify-center w-8 h-8 border border-gray-200 text-gray-600 rounded-lg hover:bg-gray-50 text-base" title="Gestionar chicas">🧽</button>}
+            <button onClick={()=>setShowAptsMgr(true)} className="flex items-center justify-center w-8 h-8 border border-gray-200 text-gray-600 rounded-lg hover:bg-gray-50 text-base" title="Apartamentos">🏠</button>
+            <button onClick={()=>setModal({type:'new',apartmentId:'',checkIn:''})} className="flex items-center gap-1 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-semibold shadow-sm">
+              <span className="text-base leading-none">+</span>
+              <span className="hidden sm:inline">Nueva reserva</span>
+            </button>
+          </div>
+        </div>
+        {/* Fila 2: tabs */}
+        <div className="flex items-center gap-2 px-3 pb-2 overflow-x-auto scrollbar-none">
+          <div className="flex rounded-xl border border-gray-200 overflow-hidden flex-shrink-0 w-max">
+            {tabs.map(t=>(
+              <button key={t.id} onClick={()=>setActiveTab(t.id)}
+                className={`px-3 py-1.5 text-xs font-semibold flex items-center gap-1 transition-colors whitespace-nowrap ${activeTab===t.id?'bg-blue-600 text-white':'bg-white text-gray-500 hover:bg-gray-50'}`}>
+                {t.icon} {t.label}
+                {t.badge>0&&<span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[16px] text-center ${activeTab===t.id?'bg-white/30 text-white':t.badgeRed?'bg-red-500 text-white':'bg-amber-400 text-white'}`}>{t.badge}</span>}
+              </button>
+            ))}
+          </div>
+          {activeTab==='calendar'&&<>
+            <div className="flex rounded-lg border border-gray-200 overflow-hidden flex-shrink-0">
+              <button onClick={()=>setCalSort('alpha')} className={`px-3 py-1.5 text-xs font-semibold transition-colors ${calSort==='alpha'?'bg-blue-600 text-white':'bg-white text-gray-500 hover:bg-gray-50'}`}>A-Z</button>
+              <button onClick={()=>setCalSort('category')} className={`px-3 py-1.5 text-xs font-semibold transition-colors border-l border-gray-200 ${calSort==='category'?'bg-blue-600 text-white':'bg-white text-gray-500 hover:bg-gray-50'}`}>Por tipo</button>
+            </div>
+            <select value={calTypeFilter} onChange={e=>setCalTypeFilter(e.target.value)} className="px-3 py-1.5 text-xs font-medium bg-white border border-gray-200 rounded-lg text-gray-600 cursor-pointer flex-shrink-0">
+              <option value="all">Todos los tipos</option>
+              {availableTypes.map(t=><option key={t} value={t}>{t}</option>)}
+            </select>
+          </>}
+        </div>
+      </header>
+
+      <AlertsBanner bookings={bookings}/>
+
+      {activeTab==='calendar'  &&<Calendar currentDate={currentDate} bookings={bookings} calSort={calSort} typeFilter={calTypeFilter} onCellClick={handleCellClick} onBookingClick={handleBookingClick} holidays={holidays} teamEvents={teamEvents} teamMembers={teamMembers} extraCleanings={extraCleanings}/>}
+      {activeTab==='cleanings' &&<CleaningsView currentDate={currentDate} bookings={bookings} cleaners={cleaners} onEditBooking={b=>setModal({type:'edit',booking:b})} onToggleDone={handleToggleDone}/>}
+      {activeTab==='finance'   &&<FinanceView currentDate={currentDate} bookings={bookings}/>}
+      {activeTab==='dashboard' &&<DashboardView currentDate={currentDate} bookings={bookings}/>}
+      {activeTab==='team'      &&<TeamView currentDate={currentDate} onEventsChange={setTeamEvents} onMembersChange={setTeamMembers}/>}
+
+      {modal?.type==='detail'&&<BookingDetailModal booking={modal.booking} onClose={()=>setModal(null)} onEdit={()=>setModal({type:'edit',booking:modal.booking})}/>}
+      {(modal?.type==='edit'||modal?.type==='new')&&<BookingModal booking={modal.type==='edit'?modal.booking:null} defaultApartmentId={modal.apartmentId||''} defaultCheckIn={modal.checkIn||''} cleaners={cleaners} saving={saving} onSave={handleSave} onDelete={handleDelete} onClose={()=>setModal(null)}/>}
+      {showCleanersMgr&&<CleanersModal cleaners={cleaners} onUpdate={setCleaners} onClose={()=>setShowCleanersMgr(false)}/>}
+      {showAptsMgr&&<ApartmentsModal apartments={apartments} onUpdate={setApartments} onClose={()=>setShowAptsMgr(false)}/>}
+      {showSearch&&<SearchPanel bookings={bookings} onSelect={b=>{setCurrentDate(dayjs(b.checkIn));setActiveTab('calendar');setModal({type:'detail',booking:b})}} onClose={()=>setShowSearch(false)}/>}
+      {showAuditLog&&<AuditLogModal onClose={()=>setShowAuditLog(false)}/>}
+      {showColors&&<ColorsModal key={colorsOpenKey} colors={colors} onUpdate={c=>{setColors(c)}} onClose={()=>setShowColors(false)}/>}
+
+      {currentUser===''&&<div className="fixed bottom-4 right-4 z-40 bg-white rounded-xl shadow-xl border p-4 max-w-xs">
+        <p className="text-sm font-semibold text-gray-700 mb-2">👤 ¿Cuál es tu nombre?</p>
+        <p className="text-xs text-gray-400 mb-3">Para el historial de cambios. Solo se pregunta una vez.</p>
+        <input id="uname" type="text" placeholder="Tu nombre..." className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm mb-2 focus:outline-none focus:ring-2 focus:ring-blue-400"/>
+        <div className="flex gap-2">
+          <button onClick={()=>{const n=document.getElementById('uname').value.trim();if(n){localStorage.setItem('bhm_user',n);setCurrentUser(n)}}} className="flex-1 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700">Guardar</button>
+          <button onClick={()=>{localStorage.setItem('bhm_user','Anónimo');setCurrentUser('Anónimo')}} className="px-3 py-2 bg-gray-100 text-gray-600 rounded-lg text-sm hover:bg-gray-200">Omitir</button>
+        </div>
+      </div>}
+    </div>
+    </ColorsCtx.Provider>
+    </AptCtx.Provider>
+  )
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>)
+</script>
+</body>
+</html>
